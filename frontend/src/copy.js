@@ -1,6 +1,6 @@
 export const copy = Object.freeze({
-  appName: '超凡AI问答平台',
-  loginTitle: '欢迎登录超凡AI问答平台',
+  appName: '漳小城AI问答平台',
+  loginTitle: '欢迎登录漳小城AI问答平台',
   loginSubtitle: "请使用平台管理员创建的账号和密码登录",
   localLoginFooter: "账号由平台管理员创建和管理",
   loginModeUnavailable: "暂时无法读取登录配置，请稍后重试。",

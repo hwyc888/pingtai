@@ -276,11 +276,11 @@ function downloadText(value, filename, mimeType = 'text/plain;charset=utf-8') {
 }
 
 function saveAssistantMarkdown(message, index) {
-  if (message?.content) downloadText(message.content, '超凡AI回答-' + (index + 1) + '.md', 'text/markdown;charset=utf-8')
+  if (message?.content) downloadText(message.content, '漳小城AI回答-' + (index + 1) + '.md', 'text/markdown;charset=utf-8')
 }
 
 function saveAssistantText(message, index) {
-  if (message?.content) downloadText(message.content, '超凡AI回答-' + (index + 1) + '.txt')
+  if (message?.content) downloadText(message.content, '漳小城AI回答-' + (index + 1) + '.txt')
 }
 
 function handleAssistantAction(event, message, index) {
@@ -296,7 +296,7 @@ function handleAssistantAction(event, message, index) {
   const match = block?.querySelector('code')?.className.match(/language-([a-z0-9+#.-]+)/i)
   const language = match?.[1]?.toLowerCase() || 'txt'
   const extensions = { javascript: 'js', typescript: 'ts', python: 'py', golang: 'go', go: 'go', bash: 'sh', shell: 'sh', json: 'json', html: 'html', css: 'css', sql: 'sql', java: 'java', rust: 'rs', csharp: 'cs', markdown: 'md' }
-  downloadText(code, '超凡AI代码-' + (index + 1) + '.' + (extensions[language] || language || 'txt'))
+  downloadText(code, '漳小城AI代码-' + (index + 1) + '.' + (extensions[language] || language || 'txt'))
 }
 
 function isImageFile(file) {
