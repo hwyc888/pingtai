@@ -4,6 +4,8 @@
 
 The editable frontend source is a Vue 3 application in frontend/. The built HTML, JavaScript, CSS and images are embedded into both Go executables with the Go embed feature. The release does not need Node.js or a separate web server at runtime. Building from source requires Node.js 20.19 or newer and npm.
 
+The original circular red logo remains at `frontend/public/logo.png`. The `predev` and `prebuild` lifecycle scripts run `scripts/make-transparent-logo.mjs` to remove only the exterior white background, preserve enclosed white details in the seal, and generate `frontend/public/logo-transparent.png` with a real PNG alpha channel. The centered login mark, chat/welcome marks and browser favicon all use this transparent asset. The generator uses Node.js built-ins only and adds no dependency.
+
 On Windows, run `build.ps1`. On Ubuntu/Linux, run `./build-linux.sh`. Both scripts build the Vue frontend, embed it in the Go executable, run Go tests and vet, and create a Linux release package. The Windows build also creates the Windows executable.
 
 1. Installs frontend dependencies and runs the Vite production build in frontend/.
