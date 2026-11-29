@@ -532,7 +532,7 @@ button:disabled { cursor: not-allowed; }
 @keyframes provider-dialog-in { from { opacity: 0; transform: translateY(7px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
 
-/* Official Chaofan AI brand mark: use the uploaded gradient artwork everywhere. */
+/* 漳小城 AI brand mark: use the latest uploaded official badge across the platform. */
 .brand-mark {
   display: inline-grid;
   flex: 0 0 auto;

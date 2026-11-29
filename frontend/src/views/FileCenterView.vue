@@ -191,7 +191,7 @@ onMounted(initialize)
     <header v-if="!props.embedded" class="file-center-header">
       <div class="file-center-brand">
         <BrandMark class="file-center-brand-mark" />
-        <div><p class="file-center-eyebrow">超凡 AI 问答平台 · 文件管理</p><h1>资料中心</h1><p>集中保存、检索和下载平台资料</p></div>
+        <div><p class="file-center-eyebrow">漳小城 AI 问答平台 · 文件管理</p><h1>资料中心</h1><p>集中保存、检索和下载平台资料</p></div>
       </div>
       <button class="file-center-quiet-button" type="button" @click="router.push('/IntelligentAI')">返回对话</button>
     </header>

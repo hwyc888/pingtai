@@ -18,7 +18,7 @@ const activeTab = ref('bases')
   <component :is="embedded ? 'section' : 'main'" class="knowledge-center-view" :class="{ 'admin-page knowledge-admin-page': !embedded, 'knowledge-center-embedded': embedded }">
     <header v-if="!embedded" class="admin-header">
       <div>
-        <div class="admin-brand-line"><BrandMark class="admin-brand-mark" /><p class="admin-eyebrow">超凡 AI 问答平台 · 统一资料管理</p></div>
+        <div class="admin-brand-line"><BrandMark class="admin-brand-mark" /><p class="admin-eyebrow">漳小城 AI 问答平台 · 统一资料管理</p></div>
         <h1 class="knowledge-page-title"><img src="/zhishiku.png" alt="" aria-hidden="true" />知识中心</h1>
         <p class="admin-subtitle">统一管理知识库和原始知识文件；上传到知识库的文档也会自动归档到知识文件。</p>
       </div>
