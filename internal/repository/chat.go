@@ -299,6 +299,18 @@ func (r *ChatRepository) ListConversations(ctx context.Context, userID string, l
 }
 
 
+func (r *ChatRepository) CountConversationsForOtherIdentities(ctx context.Context, username, currentUserID string) (int, error) {
+	var count int
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT v.id)
+		FROM ai_conversation v
+		INNER JOIN ai_identity i ON i.id=v.user_id
+		WHERE i.username=? AND i.id<>?
+		  AND EXISTS (SELECT 1 FROM ai_message m WHERE m.conversation_id=v.id)
+	`, username, currentUserID).Scan(&count)
+	return count, err
+}
+
 func (r *ChatRepository) ClearConversation(ctx context.Context, id, userID string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -21,17 +21,10 @@ func SettingsPath() string {
 }
 
 func DefaultDatabasePath() string {
-	stable := persistentDatabasePath()
-	if databaseFileExists(stable) {
-		return stable
+	if existing := bestExistingDatabasePath(databasePathCandidates("")); existing != "" {
+		return existing
 	}
-	// Keep using the pre-1.0.6 executable-relative database when it still exists.
-	// This prevents an in-place upgrade from silently opening a new empty database.
-	legacy := legacyDatabasePath()
-	if databaseFileExists(legacy) {
-		return legacy
-	}
-	return stable
+	return persistentDatabasePath()
 }
 
 func persistentDatabasePath() string {
@@ -67,28 +60,16 @@ func databaseFileExists(path string) bool {
 }
 
 func resolveSavedDatabasePath(savedPath string) string {
-	environmentPath := strings.TrimSpace(os.Getenv("PINGTAI_DB_PATH"))
-	if databaseFileExists(environmentPath) {
-		return environmentPath
+	if existing := bestExistingDatabasePath(databasePathCandidates(savedPath)); existing != "" {
+		return existing
 	}
-	if databaseFileExists(savedPath) {
-		return savedPath
-	}
-	stable := persistentDatabasePath()
-	if databaseFileExists(stable) {
-		return stable
-	}
-	legacy := legacyDatabasePath()
-	if databaseFileExists(legacy) {
-		return legacy
-	}
-	if environmentPath != "" {
+	if environmentPath := strings.TrimSpace(os.Getenv("PINGTAI_DB_PATH")); environmentPath != "" {
 		return environmentPath
 	}
 	if strings.TrimSpace(savedPath) != "" {
 		return savedPath
 	}
-	return stable
+	return persistentDatabasePath()
 }
 
 func Defaults() Config {
@@ -104,7 +85,15 @@ func Defaults() Config {
 }
 
 func loadSaved() (Config, bool, error) {
-	contents, err := os.ReadFile(SettingsPath())
+	settingsPath := SettingsPath()
+	sourcePath := settingsPath
+	contents, err := os.ReadFile(settingsPath)
+	if errors.Is(err, os.ErrNotExist) && strings.TrimSpace(os.Getenv("PINGTAI_CONFIG_FILE")) == "" {
+		if previous := findPreviousSettingsPath(); previous != "" {
+			sourcePath = previous
+			contents, err = os.ReadFile(previous)
+		}
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return Config{}, false, nil
 	}
@@ -131,8 +120,13 @@ func loadSaved() (Config, bool, error) {
 	if _, exists := fields["SSOLoginEnabled"]; !exists {
 		saved.SSOLoginEnabled = saved.AuthMode == "sso" || saved.AuthMode == "multi"
 	}
-	// Preserve an existing database first. If an old release directory was removed,
-	// fall back to the stable OS data directory or an explicit PINGTAI_DB_PATH.
+	// When settings were recovered from a previous release folder, resolve
+	// relative database paths against that original folder rather than the new one.
+	if sourcePath != settingsPath && strings.TrimSpace(saved.DatabasePath) != "" && !filepath.IsAbs(saved.DatabasePath) {
+		saved.DatabasePath = filepath.Join(filepath.Dir(sourcePath), saved.DatabasePath)
+	}
+	// Compare all known SQLite locations by their actual application data, not
+	// merely by file existence. A newly-created empty DB must never hide old history.
 	saved.DatabasePath = resolveSavedDatabasePath(saved.DatabasePath)
 	saved.AuthMode = saved.LoginMode()
 	return saved, true, nil

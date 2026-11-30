@@ -2972,3 +2972,13 @@ button:disabled { cursor: not-allowed; }
   box-shadow: none !important;
   mix-blend-mode: normal;
 }
+
+.history-notice {
+  padding: 12px 13px;
+  border: 1px solid #f0dfb8;
+  border-radius: 12px;
+  color: #806329;
+  background: #fffaf0;
+  font-size: 12px;
+  line-height: 1.7;
+}

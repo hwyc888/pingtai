@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"strings"
 )
@@ -22,6 +23,18 @@ func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "读取历史会话失败")
 		return
+	}
+	if len(items) == 0 && strings.TrimSpace(identity.Username) != "" {
+		otherIdentityCount, countErr := h.Chats.CountConversationsForOtherIdentities(r.Context(), identity.Username, identity.UserID)
+		if countErr != nil {
+			writeError(w, http.StatusInternalServerError, "检查其他登录方式的历史会话失败")
+			return
+		}
+		if otherIdentityCount > 0 {
+			notice := fmt.Sprintf("检测到账号 %q 在另一种登录方式下有 %d 条历史会话。为避免不同身份的数据混用，请使用之前的登录方式查看；如需迁移，请联系平台管理员。", identity.Username, otherIdentityCount)
+			writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "success", "data": items, "notice": notice})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "success", "data": items})
 }

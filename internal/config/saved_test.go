@@ -1,6 +1,8 @@
 package config
 
 import (
+	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -145,5 +147,76 @@ func TestExistingExplicitDatabasePathWinsWhenPresent(t *testing.T) {
 	}
 	if loaded.DatabasePath != explicitPath {
 		t.Fatalf("database path = %q, want explicit path %q", loaded.DatabasePath, explicitPath)
+	}
+}
+
+func createProfileDatabase(t *testing.T, path string, conversations, messages int) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, statement := range []string{
+		"CREATE TABLE ai_user (id INTEGER PRIMARY KEY, username TEXT)",
+		"CREATE TABLE ai_identity (id TEXT PRIMARY KEY, username TEXT)",
+		"CREATE TABLE ai_conversation (id TEXT PRIMARY KEY, user_id TEXT)",
+		"CREATE TABLE ai_chat (id TEXT PRIMARY KEY, conversation_id TEXT)",
+		"CREATE TABLE ai_message (id INTEGER PRIMARY KEY, conversation_id TEXT)",
+		"CREATE TABLE ai_knowledge_base (id TEXT PRIMARY KEY)",
+		"CREATE TABLE ai_knowledge_document (id TEXT PRIMARY KEY)",
+		"CREATE TABLE platform_file (id TEXT PRIMARY KEY)",
+		"CREATE TABLE ai_provider (id TEXT PRIMARY KEY)",
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec("INSERT INTO ai_user (id,username) VALUES (1,'admin')"); err != nil {
+		t.Fatal(err)
+	}
+	for index := 0; index < conversations; index++ {
+		id := fmt.Sprintf("conversation-%d", index)
+		if _, err := db.Exec("INSERT INTO ai_conversation (id,user_id) VALUES (?,?)", id, "local-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index := 0; index < messages; index++ {
+		conversationID := ""
+		if conversations > 0 {
+			conversationID = fmt.Sprintf("conversation-%d", index%conversations)
+		}
+		if _, err := db.Exec("INSERT INTO ai_message (conversation_id) VALUES (?)", conversationID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestResolveSavedDatabasePrefersPopulatedSavedDatabaseOverNewEmptyEnvironmentDatabase(t *testing.T) {
+	root := t.TempDir()
+	emptyPath := filepath.Join(root, "new-release", "data", "pingtai.db")
+	oldPath := filepath.Join(root, "old-release", "data", "pingtai.db")
+	createProfileDatabase(t, emptyPath, 0, 0)
+	createProfileDatabase(t, oldPath, 8, 40)
+	t.Setenv("PINGTAI_DB_PATH", emptyPath)
+
+	if got := resolveSavedDatabasePath(oldPath); got != oldPath {
+		t.Fatalf("database path = %q, want populated old database %q", got, oldPath)
+	}
+}
+
+func TestResolveSavedDatabaseStillHonorsEnvironmentWhenItHasMoreData(t *testing.T) {
+	root := t.TempDir()
+	environmentPath := filepath.Join(root, "active", "pingtai.db")
+	savedPath := filepath.Join(root, "saved", "pingtai.db")
+	createProfileDatabase(t, environmentPath, 6, 30)
+	createProfileDatabase(t, savedPath, 1, 2)
+	t.Setenv("PINGTAI_DB_PATH", environmentPath)
+
+	if got := resolveSavedDatabasePath(savedPath); got != environmentPath {
+		t.Fatalf("database path = %q, want more-populated environment database %q", got, environmentPath)
 	}
 }

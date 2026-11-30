@@ -32,6 +32,7 @@ const isSending = ref(false)
 const isLoading = ref(false)
 const historyLoading = ref(false)
 const historyError = ref('')
+const historyNotice = ref('')
 const pageError = ref('')
 const showNoProviderModal = ref(false)
 const showHistoryDrawer = ref(false)
@@ -125,9 +126,12 @@ async function createConversation() {
 async function loadConversationHistory() {
   historyLoading.value = true
   historyError.value = ''
+  historyNotice.value = ''
   try {
-    const data = assertSuccess(await api.get('/agents/listConversations', { limit: 100 }))
+    const result = await api.get('/agents/listConversations', { limit: 100 })
+    const data = assertSuccess(result)
     conversations.value = Array.isArray(data) ? data : []
+    historyNotice.value = typeof result?.notice === 'string' ? result.notice : ''
   } catch (error) {
     historyError.value = error?.message || '读取历史会话失败'
   } finally {
@@ -934,6 +938,8 @@ onBeforeUnmount(() => {
           <div class="history-list">
             <div v-if="historyLoading" class="history-status">{{ copy.loading }}</div>
             <div v-else-if="historyError" class="history-status history-error">{{ historyError }}</div>
+            <div v-else-if="historyNotice" class="history-status history-notice">{{ historyNotice }}</div>
+            <div v-else-if="!supportsLocalHistory" class="history-status">当前模型供应商不支持平台本地历史会话。</div>
             <div v-else-if="!conversations.length" class="history-empty-state">
               <span class="history-empty-icon">&#128196;</span>
               <strong>{{ copy.noHistory }}</strong>
