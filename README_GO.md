@@ -105,6 +105,7 @@ echo "Backup saved to: $BACKUP_DIR"
 先把新的 `pingtai-linux-amd64-release.zip` 上传到服务器。以下假设压缩包位于 `/tmp/`：
 
 ```bash
+APP_DIR=/opt/pingtai
 RELEASE_ZIP=/tmp/pingtai-linux-amd64-release.zip
 sudo unzip -o "$RELEASE_ZIP" -d "$APP_DIR"
 sudo chmod 755 "$APP_DIR/pingtai-linux-amd64" "$APP_DIR/manage-go.sh"
