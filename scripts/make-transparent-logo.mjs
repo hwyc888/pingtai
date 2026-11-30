@@ -81,7 +81,7 @@ function decodePng(buffer) {
   }
   if (colorType === 2) return { width, height, pixels: sourcePixels, channels: 3 }
   if (colorType === 6) return { width, height, pixels: sourcePixels, channels: 4 }
-  const channels = colorType === 0 || colorType === 3 ? 3 : 4
+  const channels = colorType === 0 ? 3 : 4
   const pixels = Buffer.alloc(width * height * channels)
   for (let i = 0; i < width * height; i += 1) {
     const source = i * sourceChannels, target = i * channels

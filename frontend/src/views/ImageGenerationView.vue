@@ -22,8 +22,9 @@ const canGenerate = computed(() =>
 
 function unwrap(result) {
   const code = Number(result?.code)
-  if (result?.error || (Number.isFinite(code) && ![0, 200].includes(code))) throw new Error(result?.msg || '图片生成请求失败')
-  return result?.data ?? result ?? {}
+  if (result?.error || (Number.isFinite(code) && ![0, 200].includes(code))) throw new Error(result?.error?.message || result?.msg || '图片生成请求失败')
+  if (Number.isFinite(code) && result?.data !== undefined) return result.data
+  return result ?? {}
 }
 
 async function loadStatus() {
