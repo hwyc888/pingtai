@@ -54,6 +54,59 @@ func TestConversationHistoryListsOnlyUsersOwnNonEmptyConversations(t *testing.T)
 	}
 }
 
+func TestCountConversationsForOtherLoginIdentityFindsSameUsernameWithoutExposingMessages(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewChatRepository(db)
+	for _, identity := range []struct {
+		id       string
+		provider string
+		username string
+	}{
+		{id: "local-admin", provider: "local", username: "admin"},
+		{id: "sso-admin", provider: "sso", username: "admin"},
+		{id: "local-other", provider: "local", username: "other"},
+	} {
+		if _, err := db.ExecContext(ctx,
+			"INSERT INTO ai_identity (id,provider,subject,username,display_name,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+			identity.id, identity.provider, identity.username, identity.username, identity.username, "now", "now",
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.CreateConversation(ctx, "legacy-admin-chat", "local-admin", "bot"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateChat(ctx, "legacy-admin-turn", "legacy-admin-chat", "completed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.InsertMessage(ctx, "legacy-admin-chat", "legacy-admin-turn", "user", "private old question", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	count, err := repo.CountConversationsForOtherIdentities(ctx, "admin", "sso-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("other login identity conversations = %d, want 1", count)
+	}
+	count, err = repo.CountConversationsForOtherIdentities(ctx, "other", "sso-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("unrelated username conversations = %d, want 0", count)
+	}
+}
+
 func TestDeleteConversationRemovesOnlyOwnedConversationAndMessages(t *testing.T) {
 	ctx := context.Background()
 	db, err := database.Open(ctx, ":memory:")
