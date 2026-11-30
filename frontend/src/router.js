@@ -7,6 +7,7 @@ const router = createRouter({
     { path: '/', redirect: '/IntelligentAI' },
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue') },
     { path: '/IntelligentAI', name: 'chat', component: () => import('./views/ChatView.vue') },
+    { path: '/images', name: 'images', component: () => import('./views/ImageGenerationView.vue') },
     { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue') },
     { path: '/my-knowledge', name: 'my-knowledge', component: () => import('./views/MyKnowledgeView.vue') },
     { path: '/files', name: 'files', redirect: '/my-knowledge' },

@@ -6,6 +6,7 @@ import BrandMark from '../components/BrandMark.vue'
 import ProviderManager from '../components/ProviderManager.vue'
 import KnowledgeCenterView from './KnowledgeCenterView.vue'
 import LoginSettings from '../components/LoginSettings.vue'
+import ImageProviderManager from '../components/ImageProviderManager.vue'
 
 const router = useRouter()
 const loading = ref(true)
@@ -34,7 +35,7 @@ onMounted(load)
       <div>
         <div class="admin-brand-line"><BrandMark class="admin-brand-mark" /><p class="admin-eyebrow">漳小城AI问答平台 · 管理中心</p></div>
         <h1>平台管理</h1>
-        <p class="admin-subtitle">管理模型供应商、知识库、资料文件和平台登录方式。</p>
+        <p class="admin-subtitle">管理聊天模型、图片生成、知识库、资料文件和平台登录方式。</p>
       </div>
       <div class="admin-header-actions">
         <button class="admin-secondary" type="button" @click="router.push('/IntelligentAI')">返回对话</button>
@@ -49,6 +50,9 @@ onMounted(load)
         <button type="button" :class="{ active: activeTab === 'providers' }" @click="activeTab = 'providers'">
           <span>◇</span> 模型供应商
         </button>
+        <button type="button" :class="{ active: activeTab === 'images' }" @click="activeTab = 'images'">
+          <span>▧</span> 图片生成
+        </button>
         <button type="button" :class="{ active: activeTab === 'knowledge' }" @click="activeTab = 'knowledge'">
           <span>▤</span> 知识中心
         </button>
@@ -58,6 +62,7 @@ onMounted(load)
       </nav>
 
       <ProviderManager v-if="activeTab === 'providers'" />
+      <ImageProviderManager v-else-if="activeTab === 'images'" />
       <KnowledgeCenterView v-else-if="activeTab === 'knowledge'" :admin-mode="true" embedded />
       <LoginSettings v-else />
     </template>
