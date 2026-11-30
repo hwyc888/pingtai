@@ -1,10 +1,10 @@
 # 漳小城AI问答平台 · Ubuntu 部署说明
 
-## 新版 Go 服务：网页配置
+## 新版 Go 服务（推荐）
 
-新版发布包为 `dist/pingtai-release.zip`。Windows 解压后双击 `start.bat`，浏览器会自动打开配置页面；Linux 启动 `./manage-go.sh start` 后，使用启动日志中的一次性配置链接进入网页。数据库、初始管理员和模型接口均在网页填写，无需终端交互配置。
+新版发布包内含前端和 Go 服务，无需单独运行 Node.js 或 Nginx 前端。Windows 解压后双击 `start.bat`；Ubuntu/Linux 运行 `./manage-go.sh start`，然后打开启动日志中显示的平台地址。首次访问时创建的第一个账户会自动成为管理员；平台不再使用一次性 setup 链接或独立初始化向导。
 
-保存后重启服务即可加载配置，后续通过 `/setup` 使用管理员账号修改。详细说明见 [Go 版本部署说明](README_GO.md)。以下内容仅适用于旧版 Python 部署脚本。
+登录后在 **平台管理** 中配置模型供应商、知识库和登录方式。SQLite 数据库及知识文件保存在持久化数据目录，升级时不要删除旧数据目录。Ubuntu/Linux 的完整部署、备份、版本升级和回滚步骤见 [Go 版本部署说明](README_GO.md)。以下内容仅适用于旧版 Python 部署脚本。
 
 ## 旧版 Python 部署
 
