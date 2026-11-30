@@ -165,6 +165,38 @@ The estimator is intentionally model-agnostic: ASCII text is budgeted at roughly
 
 The administrator page offers two explicit checks. **Test connection** calls the provider's `/models` endpoint and reports HTTP status, latency and model count without saving changes. **Test default model** sends a short Chat Completions request capped at 8 output tokens; the confirmation dialog warns that the upstream may charge for this request. Neither check returns or logs the provider API key.
 
+
+## Image generation (1.1.7)
+
+Image generation uses a separate provider configuration and does not change the active chat provider. An administrator opens **平台管理 → 图片生成**, enables the feature, and enters the image provider's OpenAI-compatible API Base URL, API key and image model ID. The API key is stored in SQLite and is never returned to the browser. The configured provider must implement `POST /images/generations`; a chat-only compatible endpoint is not sufficient.
+
+The default model suggestion is `gpt-image-2.5-sunburst`. The model ID is configurable because image-model availability differs between providers. The OpenAI Images API returns image data as `data[0].b64_json` for GPT Image models. The web page at `/images` provides prompt entry, size, quality, background and output-format controls, image preview and download.
+
+Authenticated API routes:
+
+- `POST /v1/images/generations`: OpenAI-compatible image generation API; accepts the platform `MODEL_API_KEY` using `Authorization: Bearer` or `X-API-Key`, or a platform access token.
+- `POST /api/v1/images/generations`: alias of the API route above.
+- `POST /api/images/generations`: authenticated browser route used by the built-in image creator.
+- `GET /api/images/status`: returns whether image generation is enabled and the configured model ID to the signed-in user.
+
+Example request:
+
+```bash
+curl -X POST "https://your-domain/v1/images/generations" \
+  -H "Authorization: Bearer your-platform-client-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-image-2.5-sunburst",
+    "prompt": "A watercolor illustration of a quiet campus library at sunrise",
+    "size": "1024x1024",
+    "quality": "medium",
+    "background": "opaque",
+    "output_format": "png"
+  }'
+```
+
+The platform enforces the image model selected by the administrator; a request that names a different model is rejected. Other image-generation parameters are forwarded to the upstream service, which validates model-specific options. The image response is passed through in OpenAI-compatible JSON format. Generated images are returned to the caller and can be downloaded from the web page; this release does not automatically archive generated outputs in the knowledge file center. Image generation is a billable upstream operation, so API callers should protect their platform API key and account for provider charges.
+
 ## Knowledge base management
 
 Open **平台管理 → 知识库管理** to create knowledge bases, upload documents, enable or disable them for chat, and publish a document-list version snapshot. Users can turn on **使用知识库** in the chat composer and select an enabled knowledge base; retrieval is applied to each message where the switch is enabled.

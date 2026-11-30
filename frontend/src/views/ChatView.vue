@@ -956,6 +956,7 @@ onBeforeUnmount(() => {
           <footer class="drawer-user">
             <span class="user-avatar">{{ usernameInitial }}</span>
             <strong>{{ username }}</strong>
+            <button type="button" @click="showHistoryDrawer = false; router.push('/images')">图片创作</button>
             <button type="button" @click="showHistoryDrawer = false; router.push('/my-knowledge')">知识中心</button>
             <button v-if="isAdmin" type="button" @click="router.push('/admin')">平台管理</button>
             <button type="button" @click="logout">{{ copy.logout }}</button>

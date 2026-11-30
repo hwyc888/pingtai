@@ -119,3 +119,36 @@ func TestClientDefaultsAndInvalidRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestClientGenerateImageUsesImagesGenerationsEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/v1/images/generations" {
+			t.Errorf("unexpected image endpoint: %s", request.URL.Path)
+		}
+		if request.Header.Get("Authorization") != "Bearer image-key" {
+			t.Error("image API key was not forwarded")
+		}
+		var payload map[string]json.RawMessage
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		if string(payload["prompt"]) != `"A small red kite"` {
+			t.Errorf("prompt changed: %s", payload["prompt"])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"b64_json":"aGVsbG8="}]}`)
+	}))
+	defer server.Close()
+
+	cfg := config.Defaults()
+	cfg.OpenAIBaseURL = server.URL + "/v1"
+	cfg.OpenAIAPIKey = "image-key"
+	response, err := NewClient(cfg).GenerateImage(context.Background(), []byte(`{"model":"image-model","prompt":"A small red kite"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected image response status: %d", response.StatusCode)
+	}
+}
