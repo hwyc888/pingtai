@@ -78,6 +78,12 @@ func (c *Client) Models(ctx context.Context) (*http.Response, error) {
 	return c.request(ctx, http.MethodGet, "models", nil)
 }
 
+// GenerateImage forwards an OpenAI-compatible Images API request without
+// applying chat-completions normalization to the image-specific payload.
+func (c *Client) GenerateImage(ctx context.Context, body []byte) (*http.Response, error) {
+	return c.request(ctx, http.MethodPost, "images/generations", body)
+}
+
 func (c *Client) request(ctx context.Context, method, resource string, body []byte) (*http.Response, error) {
 	endpoint, err := Endpoint(c.cfg.OpenAIBaseURL, resource)
 	if err != nil {

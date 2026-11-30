@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS ai_image_provider (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  base_url TEXT NOT NULL DEFAULT '',
+  api_key TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 0,
+  timeout_seconds INTEGER NOT NULL DEFAULT 300,
+  updated_at DATETIME NOT NULL
+);
