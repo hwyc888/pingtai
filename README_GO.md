@@ -52,6 +52,85 @@ Open the platform address printed in the service log (default `http://127.0.0.1:
 
 For systemd, use deploy/pingtai.service. The example uses systemd `StateDirectory=pingtai` to create `/var/lib/pingtai` with ownership for the service user; the SQLite database is stored at `/var/lib/pingtai/pingtai.db`. Use `systemctl restart pingtai` after activating or changing the active model provider.
 
+## Ubuntu/Linux 版本升级指南（1.1.6 起）
+
+本节适用于 Ubuntu/Linux 部署。升级包只替换程序，不包含 SQLite 数据库、知识文件原件或你的私有环境配置。**不要删除旧数据目录，也不要用空数据库覆盖旧数据库。**
+
+### 1. 确认程序和数据库路径
+
+先查看当前 systemd 服务实际使用的目录和数据库路径：
+
+```bash
+sudo systemctl cat pingtai
+```
+
+示例服务文件使用 `WorkingDirectory=/opt/pingtai` 和 `PINGTAI_DB_PATH=/var/lib/pingtai/pingtai.db`。如果你修改过安装目录或数据库位置，下面的 `APP_DIR`、`DB_PATH` 必须改成当前实际值；不要直接照抄示例路径。数据库旁边的 `files/` 目录也需要一起保留，它保存知识文件中心的原始文件。
+
+### 2. 停止服务并备份
+
+先停止服务，再复制 SQLite 数据库，避免运行中的 WAL 数据库只复制主文件而遗漏尚未检查点的数据。备份还应包含数据库同级的 `files/` 目录、当前程序、配置文件和环境文件：
+
+```bash
+APP_DIR=/opt/pingtai
+DB_PATH=/var/lib/pingtai/pingtai.db
+DB_DIR="$(dirname "$DB_PATH")"
+BACKUP_DIR="/var/backups/pingtai/$(date +%F-%H%M%S)"
+
+sudo systemctl stop pingtai
+sudo install -d -m 700 "$BACKUP_DIR"
+sudo cp -a "$DB_PATH" "$BACKUP_DIR/pingtai.db"
+for suffix in -wal -shm; do
+  if sudo test -f "${DB_PATH}${suffix}"; then
+    sudo cp -a "${DB_PATH}${suffix}" "$BACKUP_DIR/"
+  fi
+done
+if sudo test -d "$DB_DIR/files"; then
+  sudo cp -a "$DB_DIR/files" "$BACKUP_DIR/files"
+fi
+sudo cp -a "$APP_DIR/pingtai-linux-amd64" "$BACKUP_DIR/"
+if sudo test -f "$APP_DIR/pingtai-config.json"; then
+  sudo cp -a "$APP_DIR/pingtai-config.json" "$BACKUP_DIR/"
+fi
+if sudo test -f /etc/pingtai.env; then
+  sudo cp -a /etc/pingtai.env "$BACKUP_DIR/"
+fi
+sudo systemctl cat pingtai | sudo tee "$BACKUP_DIR/pingtai.service.txt" >/dev/null
+echo "Backup saved to: $BACKUP_DIR"
+```
+
+请确认命令最后输出的备份目录存在，并且数据库和 `files/` 均已备份成功，再继续替换程序。
+
+### 3. 解压新版本并启动
+
+先把新的 `pingtai-linux-amd64-release.zip` 上传到服务器。以下假设压缩包位于 `/tmp/`：
+
+```bash
+RELEASE_ZIP=/tmp/pingtai-linux-amd64-release.zip
+sudo unzip -o "$RELEASE_ZIP" -d "$APP_DIR"
+sudo chmod 755 "$APP_DIR/pingtai-linux-amd64" "$APP_DIR/manage-go.sh"
+sudo systemctl start pingtai
+```
+
+如果你同时修改了 systemd 单元文件，才需要执行 `sudo systemctl daemon-reload`；仅替换程序文件不需要重载单元。不要用发布包里的示例配置覆盖你已经定制的 `/etc/pingtai.env` 或 `/etc/systemd/system/pingtai.service`。
+
+### 4. 验证升级结果
+
+```bash
+sudo systemctl status pingtai --no-pager
+sudo journalctl -u pingtai -n 100 --no-pager
+```
+
+确认服务正常运行，并在浏览器中登录检查：历史对话是否显示、知识库是否存在、知识文件能否搜索和下载、模型渠道是否仍然配置。也可以访问 `http://服务器地址:5050/api/health` 检查服务和数据库健康状态。
+
+### 5. 数据仍未显示或需要回滚
+
+- 1.1.5 起，启动时会检查配置路径、保存路径、系统数据目录、systemd 数据目录和可识别的旧版本目录，并优先选择有效平台数据较完整的 SQLite 数据库。若旧数据库位于这些位置之外，请将 `PINGTAI_DB_PATH` 明确设置为旧数据库的绝对路径后再重启服务。
+- 如果本地账户和学校 SSO 使用了不同的登录身份，即使用户名相同，历史记录也不会自动合并。请先尝试原来的登录方式；不要为了显示记录而直接修改数据库中的用户关联。
+- 如需回退程序，先停止服务，再把备份目录中的 `pingtai-linux-amd64` 复制回 `APP_DIR`，然后重新启动服务。
+- 只有确认数据库本身需要回退时，才在停止服务后恢复备份的数据库；数据库与同级 `files/` 目录应作为一组恢复。恢复旧备份会丢弃备份时间之后产生的新数据。
+
+如果不是通过 systemd 启动，而是直接运行 `./manage-go.sh start`，升级前先在运行窗口按 `Ctrl+C` 停止进程；备份实际的 `PINGTAI_DB_PATH`（默认通常为 `$XDG_DATA_HOME/pingtai/pingtai.db` 或 `~/.local/share/pingtai/pingtai.db`）、数据库同级 `files/` 目录及配置文件，再替换程序并重新运行启动脚本。手动部署请使用原来的运行账户，避免因切换 Linux 用户而读取到另一份用户数据目录。
+
 ## Platform initialization and data
 
 - The first visit checks whether the SQLite database contains any account. If it is empty, the login page displays the first-administrator registration form.
