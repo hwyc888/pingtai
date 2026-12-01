@@ -63,5 +63,16 @@ FROM ai_image_provider old
 JOIN ai_provider p ON p.base_url = old.base_url AND p.api_key = old.api_key
 WHERE old.id = 1 AND old.model <> '';
 
--- Prevent the legacy settings from re-enabling image generation if the new selection is later cleared.
-UPDATE ai_image_provider SET enabled = 0 WHERE id = 1;
+-- Clear the legacy source only after its credentials and model have been imported.
+-- This prevents deleted shared-provider records from being resurrected on later startups.
+UPDATE ai_image_provider
+SET base_url = '', api_key = '', model = '', enabled = 0
+WHERE id = 1 AND EXISTS (
+  SELECT 1
+  FROM ai_provider p
+  JOIN ai_provider_model pm ON pm.provider_id = p.id AND pm.model_id = ai_image_provider.model
+  JOIN ai_provider_model_capability cap ON cap.provider_id = pm.provider_id AND cap.model_id = pm.model_id
+  WHERE p.base_url = ai_image_provider.base_url
+    AND p.api_key = ai_image_provider.api_key
+    AND cap.supports_image = 1
+);

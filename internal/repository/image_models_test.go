@@ -92,6 +92,23 @@ func TestLegacyImageProviderSettingsMigrateIntoSharedProvider(t *testing.T) {
 	if err != nil || len(providers) != 1 || providers[0].Name != "图片模型迁移-1" {
 		t.Fatalf("legacy provider was not moved to shared provider list: %#v %v", providers, err)
 	}
+	var legacyBaseURL, legacyKey, legacyModel string
+	if err := db.QueryRowContext(ctx, "SELECT base_url,api_key,model FROM ai_image_provider WHERE id=1").Scan(&legacyBaseURL, &legacyKey, &legacyModel); err != nil {
+		t.Fatal(err)
+	}
+	if legacyBaseURL != "" || legacyKey != "" || legacyModel != "" {
+		t.Fatalf("legacy provider secrets were not cleared after migration: %q %q %q", legacyBaseURL, legacyKey, legacyModel)
+	}
+	if err := NewProviderRepository(db).Delete(ctx, providers[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("rerun migrations after deleting migrated provider: %v", err)
+	}
+	providers, err = NewProviderRepository(db).List(ctx)
+	if err != nil || len(providers) != 0 {
+		t.Fatalf("deleted legacy provider was resurrected by migration: %#v %v", providers, err)
+	}
 }
 
 func TestImageModelSelectionMissingReturnsNoRows(t *testing.T) {
