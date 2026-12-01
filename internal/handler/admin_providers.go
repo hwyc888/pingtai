@@ -42,6 +42,8 @@ func providerResponse(item model.Provider, models []model.ProviderModel) map[str
 			"context_length": entry.ContextLength,
 			"max_output_tokens": entry.MaxOutputTokens,
 			"enabled": entry.Enabled,
+			"supports_chat": entry.SupportsChat,
+			"supports_image": entry.SupportsImage,
 		})
 	}
 	return map[string]any{
@@ -128,8 +130,18 @@ func (h *Handler) ActivateProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	models, err := repo.Models(r.Context(), id, true)
-	if err != nil || len(models) == 0 {
-		writeError(w, http.StatusBadRequest, "请先获取模型并至少启用一个模型")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取供应商模型失败")
+		return
+	}
+	chatModels := make([]model.ProviderModel, 0, len(models))
+	for _, entry := range models {
+		if entry.SupportsChat {
+			chatModels = append(chatModels, entry)
+		}
+	}
+	if len(chatModels) == 0 {
+		writeError(w, http.StatusBadRequest, "请至少启用一个标记为“对话模型”的模型，才能设为聊天默认供应商")
 		return
 	}
 	selectedDefault := strings.TrimSpace(stringValue(payload["default_model"]))

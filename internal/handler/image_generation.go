@@ -23,13 +23,13 @@ func (h *Handler) GetImageModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "读取图片模型设置失败")
 		return
 	}
+	if errors.Is(err, sql.ErrNoRows) {
+		selection = model.ImageModelSelection{}
+	}
 	options, err := repo.Options(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "读取可用图片模型失败")
 		return
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		selection = model.ImageModelSelection{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
 		"enabled": selection.Enabled,
