@@ -166,18 +166,20 @@ The estimator is intentionally model-agnostic: ASCII text is budgeted at roughly
 The administrator page offers two explicit checks. **Test connection** calls the provider's `/models` endpoint and reports HTTP status, latency and model count without saving changes. **Test default model** sends a short Chat Completions request capped at 8 output tokens; the confirmation dialog warns that the upstream may charge for this request. Neither check returns or logs the provider API key.
 
 
-## Image generation (1.1.7)
+## Unified chat and image model providers (1.1.8)
 
-Image generation uses a separate provider configuration and does not change the active chat provider. An administrator opens **平台管理 → 图片生成**, enables the feature, and enters the image provider's OpenAI-compatible API Base URL, API key and image model ID. The API key is stored in SQLite and is never returned to the browser. The configured provider must implement `POST /images/generations`; a chat-only compatible endpoint is not sufficient.
+Chat and image models now share the same provider records in **平台管理 → 模型供应商**. Each provider stores one Base URL and one API key. After discovering or manually adding models, set each model's interface type to **Chat**, **Image**, or **Chat + Image**. Existing models default to Chat for backward compatibility; select Image for image-only models, or Chat + Image when the upstream model supports both endpoints.
 
-The default model suggestion is `gpt-image-2.5-sunburst`. The model ID is configurable because image-model availability differs between providers. The OpenAI Images API returns image data as `data[0].b64_json` for GPT Image models. The web page at `/images` provides prompt entry, size, quality, background and output-format controls, image preview and download.
+The administrator chooses one enabled image model in the same provider-management page. The selected model automatically uses its owning provider's Base URL, API key and timeout; no second image-provider credential record is required. Chat provider activation and the chat model selector only include models marked as Chat-capable. Image generation only uses the separately selected model marked as Image-capable.
+
+The previous standalone image provider settings are migrated into the shared provider list on startup. The legacy table is retained for compatibility, but new image requests no longer read credentials from it.
 
 Authenticated API routes:
 
 - `POST /v1/images/generations`: OpenAI-compatible image generation API; accepts the platform `MODEL_API_KEY` using `Authorization: Bearer` or `X-API-Key`, or a platform access token.
 - `POST /api/v1/images/generations`: alias of the API route above.
 - `POST /api/images/generations`: authenticated browser route used by the built-in image creator.
-- `GET /api/images/status`: returns whether image generation is enabled and the configured model ID to the signed-in user.
+- `GET /api/images/status`: returns whether image generation is enabled and the selected image model ID.
 
 Example request:
 
@@ -186,7 +188,7 @@ curl -X POST "https://your-domain/v1/images/generations" \
   -H "Authorization: Bearer your-platform-client-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-image-2.5-sunburst",
+    "model": "your-selected-image-model",
     "prompt": "A watercolor illustration of a quiet campus library at sunrise",
     "size": "1024x1024",
     "quality": "medium",

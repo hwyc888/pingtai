@@ -5,7 +5,7 @@ import { api } from '../api'
 import BrandMark from '../components/BrandMark.vue'
 
 const router = useRouter()
-const status = ref({ enabled: false, model: '' })
+const status = ref({ enabled: false, model: '', provider: '' })
 const prompt = ref('')
 const size = ref('1024x1024')
 const quality = ref('medium')
@@ -143,7 +143,7 @@ onMounted(loadStatus)
         <button class="image-generation-primary" type="button" :disabled="!canGenerate" @click="generate">
           <span>{{ generating ? '正在生成图片…' : '✦ 生成图片' }}</span>
         </button>
-        <div v-if="status.model" class="image-generation-model" style="margin-top:12px">当前图片模型：{{ status.model }}</div>
+        <div v-if="status.model" class="image-generation-model" style="margin-top:12px">当前图片模型：{{ status.model }}<span v-if="status.provider"> · {{ status.provider }}</span></div>
       </section>
 
       <section class="image-generation-result">
