@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"pingtai/internal/config"
+	"pingtai/internal/model"
 	"pingtai/internal/repository"
 	"pingtai/internal/service/openai"
 )
@@ -28,7 +29,7 @@ func (h *Handler) GetImageModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		selection = structImageModelSelection()
+		selection = model.ImageModelSelection{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
 		"enabled": selection.Enabled,
@@ -36,16 +37,6 @@ func (h *Handler) GetImageModel(w http.ResponseWriter, r *http.Request) {
 		"model_id": selection.ModelID,
 		"options": options,
 	}})
-}
-
-func structImageModelSelection() modelImageSelection {
-	return modelImageSelection{}
-}
-
-type modelImageSelection struct {
-	ProviderID int64
-	ModelID string
-	Enabled bool
 }
 
 func (h *Handler) SaveImageModel(w http.ResponseWriter, r *http.Request) {
