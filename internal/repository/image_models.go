@@ -54,6 +54,59 @@ func (r *ImageModelRepository) Options(ctx context.Context) ([]model.ImageModelO
 	return items, rows.Err()
 }
 
+
+var ErrAmbiguousImageModel = errors.New("image model ID exists in multiple providers; provider_id is required")
+
+// GetByModel resolves an enabled image-capable model to the provider credentials
+// that own it. providerID is optional only when the model ID is unique.
+func (r *ImageModelRepository) GetByModel(ctx context.Context, providerID int64, modelID string) (model.ImageModelConfig, error) {
+	modelID = strings.TrimSpace(modelID)
+	if modelID == "" {
+		return model.ImageModelConfig{}, errors.New("image model ID is required")
+	}
+	query := `
+		SELECT p.id, p.name, p.base_url, p.api_key, pm.model_id, 1,
+			COALESCE(NULLIF(c.timeout_seconds, 0), p.timeout_seconds), p.updated_at
+		FROM ai_provider_model pm
+		JOIN ai_provider p ON p.id=pm.provider_id
+		JOIN ai_provider_model_capability cap
+			ON cap.provider_id=pm.provider_id AND cap.model_id=pm.model_id
+		LEFT JOIN ai_image_model_config c
+			ON c.id=1 AND c.provider_id=p.id AND c.model_id=pm.model_id AND c.enabled=1
+		WHERE pm.model_id=? AND pm.enabled=1 AND cap.supports_image=1
+	`
+	args := []any{modelID}
+	if providerID > 0 {
+		query += " AND p.id=?"
+		args = append(args, providerID)
+	}
+	query += " ORDER BY p.id LIMIT 2"
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return model.ImageModelConfig{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return model.ImageModelConfig{}, err
+		}
+		return model.ImageModelConfig{}, sql.ErrNoRows
+	}
+	var item model.ImageModelConfig
+	var enabled int
+	if err := rows.Scan(&item.ProviderID, &item.ProviderName, &item.BaseURL, &item.APIKey, &item.ModelID, &enabled, &item.TimeoutSeconds, &item.UpdatedAt); err != nil {
+		return model.ImageModelConfig{}, err
+	}
+	item.Enabled = enabled == 1
+	if providerID == 0 && rows.Next() {
+		return model.ImageModelConfig{}, ErrAmbiguousImageModel
+	}
+	if err := rows.Err(); err != nil {
+		return model.ImageModelConfig{}, err
+	}
+	return item, nil
+}
+
 func (r *ImageModelRepository) Active(ctx context.Context) (model.ImageModelConfig, error) {
 	var item model.ImageModelConfig
 	var enabled int

@@ -32,9 +32,6 @@ const manualModelId = ref('')
 const showAdvanced = ref(false)
 const showApiKey = ref(false)
 const providerModels = ref([])
-const imageModelOptions = ref([])
-const imageModelConfig = ref({ enabled: false, provider_id: 0, model_id: '', timeout_seconds: 300 })
-const imageSaving = ref(false)
 const providerForm = ref(blankProvider())
 
 function blankProvider() {
@@ -69,17 +66,6 @@ const filteredModels = computed(() => {
 const enabledModelCount = computed(() => providerModels.value.filter((item) => item.enabled).length)
 const enabledChatModelCount = computed(() => providerModels.value.filter((item) => item.enabled && item.supports_chat).length)
 const enabledImageModelCount = computed(() => providerModels.value.filter((item) => item.enabled && item.supports_image).length)
-const imageModelKey = computed({
-  get: () => imageModelConfig.value.provider_id && imageModelConfig.value.model_id
-    ? String(imageModelConfig.value.provider_id) + ':' + imageModelConfig.value.model_id
-    : '',
-  set: (value) => {
-    const key = String(value || '')
-    const separator = key.indexOf(':')
-    imageModelConfig.value.provider_id = separator > 0 ? Number(key.slice(0, separator)) : 0
-    imageModelConfig.value.model_id = separator > 0 ? key.slice(separator + 1) : ''
-  },
-})
 
 function unwrap(result) {
   const code = Number(result?.code)
@@ -109,51 +95,15 @@ function normalizeModel(item) {
   }
 }
 
-async function loadImageModelConfig() {
-  const data = unwrap(await api.get('/admin/image-model'))
-  imageModelOptions.value = Array.isArray(data.options) ? data.options : []
-  imageModelConfig.value = {
-    enabled: Boolean(data.enabled),
-    provider_id: Number(data.provider_id || 0),
-    model_id: data.model_id || '',
-    timeout_seconds: Number(data.timeout_seconds || 300),
-  }
-}
-
 async function load() {
   loading.value = true
   errorMessage.value = ''
   try {
-    await Promise.all([loadProviders(), loadImageModelConfig()])
+    await loadProviders()
   } catch (error) {
-    errorMessage.value = error?.message || '读取模型供应商或图片模型配置失败'
+    errorMessage.value = error?.message || '读取模型供应商列表失败'
   } finally {
     loading.value = false
-  }
-}
-
-async function saveImageModel() {
-  imageSaving.value = true
-  errorMessage.value = ''
-  successMessage.value = ''
-  try {
-    if (imageModelConfig.value.enabled && (!imageModelConfig.value.provider_id || !imageModelConfig.value.model_id)) {
-      throw new Error('请先选择一个已标记为图片模型的模型。')
-    }
-    await api.post('/admin/image-model/save', {
-      provider_id: imageModelConfig.value.provider_id,
-      model_id: imageModelConfig.value.model_id,
-      enabled: Boolean(imageModelConfig.value.enabled),
-      timeout_seconds: Number(imageModelConfig.value.timeout_seconds || 300),
-    })
-    await loadImageModelConfig()
-    successMessage.value = imageModelConfig.value.enabled
-      ? '默认图片模型已保存，图片生成将直接使用该模型所属供应商的 API 地址和密钥。'
-      : '图片生成已停用，供应商配置和模型分类均已保留。'
-  } catch (error) {
-    errorMessage.value = error?.message || '保存图片模型设置失败'
-  } finally {
-    imageSaving.value = false
   }
 }
 
@@ -267,7 +217,7 @@ async function discoverModels() {
     if (!providerModels.value.some((item) => item.model_id === providerForm.value.default_model && item.enabled && item.supports_chat)) {
       providerForm.value.default_model = providerModels.value.find((item) => item.enabled && item.supports_chat)?.model_id || ''
     }
-    await Promise.all([loadProviders(), loadImageModelConfig()])
+    await loadProviders()
     successMessage.value = providerModels.value.length
       ? '已获取 ' + providerModels.value.length + ' 个模型。请分别标记每个模型支持对话接口、图片接口或两者。'
       : '接口连接成功，但没有返回可用模型。'
@@ -324,7 +274,7 @@ async function saveModelConfiguration() {
       supports_image: Boolean(item.supports_image),
     })
   }
-  await Promise.all([loadProviders(), loadImageModelConfig()])
+  await loadProviders()
 }
 
 async function saveModels() {
@@ -333,7 +283,7 @@ async function saveModels() {
   successMessage.value = ''
   try {
     await saveModelConfiguration()
-    successMessage.value = '模型启用状态、接口类型和聊天默认模型已保存；图片模型可在供应商列表上方单独选择。'
+    successMessage.value = '模型启用状态、接口类型和聊天默认模型已保存；用户可在图片创作页面切换已启用的图片模型。'
   } catch (error) {
     errorMessage.value = error?.message || '保存模型设置失败'
   } finally {
@@ -382,7 +332,7 @@ async function addManualModel() {
     }))
     if (!providerForm.value.default_model) providerForm.value.default_model = modelID
     manualModelId.value = ''
-    await Promise.all([loadProviders(), loadImageModelConfig()])
+    await loadProviders()
     successMessage.value = '已添加模型 ' + modelID + '，默认归类为对话模型；可在模型列表中调整接口类型。'
   } catch (error) {
     errorMessage.value = error?.message || '添加模型失败'
@@ -524,39 +474,6 @@ onMounted(load)
           <strong>{{ activeProvider.name }}</strong>
           <span class="pm-active-model">{{ activeProvider.default_model || '尚未设置默认模型' }}</span>
         </div>
-
-        <section class="pm-image-model-card">
-          <div class="pm-image-model-heading">
-            <div>
-              <strong>图片生成默认模型</strong>
-              <small>从已配置的供应商和模型中选择，不需要重复填写 API 地址或 Key</small>
-            </div>
-            <label class="pm-image-model-switch">
-              <input v-model="imageModelConfig.enabled" type="checkbox" />
-              <span>启用图片生成</span>
-            </label>
-          </div>
-          <div class="pm-image-model-controls">
-            <label>
-              <span>默认图片模型</span>
-              <select v-model="imageModelKey" :disabled="!imageModelOptions.length">
-                <option value="">请选择已标记的图片模型</option>
-                <option v-for="item in imageModelOptions" :key="item.provider_id + ':' + item.model_id" :value="item.provider_id + ':' + item.model_id">
-                  {{ item.provider_name }} · {{ item.model_id }}
-                </option>
-              </select>
-            </label>
-            <label class="pm-image-model-timeout">
-              <span>图片生成超时（秒）</span>
-              <input v-model.number="imageModelConfig.timeout_seconds" type="number" min="1" max="3600" />
-            </label>
-            <button class="admin-primary" type="button" :disabled="imageSaving || (imageModelConfig.enabled && !imageModelKey)" @click="saveImageModel">
-              {{ imageSaving ? '正在保存…' : '保存图片模型' }}
-            </button>
-          </div>
-          <p v-if="!imageModelOptions.length" class="pm-image-model-empty">当前还没有图片模型。编辑任一供应商，在模型列表中把对应模型的接口类型设置为「图片」或「对话 + 图片」，保存后即可在这里选择。</p>
-          <p v-else class="pm-image-model-hint">图片生成会自动使用所选模型所属供应商的 Base URL、API Key 和超时配置。</p>
-        </section>
 
         <div v-if="providers.length" class="pm-provider-grid">
           <article v-for="provider in providers" :key="provider.id" class="pm-provider-card" :class="{ 'is-active': provider.active }">
@@ -736,7 +653,7 @@ onMounted(load)
           <p v-if="!filteredModels.length" class="pm-empty-models">没有匹配的模型。</p>
         </div>
         <footer class="pm-model-footer">
-          <span>只有标记为「对话」的模型会出现在聊天选择器；图片模型需在上方设置默认模型。</span>
+          <span>只有标记为「对话」的模型会出现在聊天选择器；标记为「图片」的模型会出现在图片创作页面供用户切换。</span>
           <div>
             <button class="admin-secondary" type="button" :disabled="saving" @click="saveModels">保存模型设置</button>
             <button class="admin-secondary" type="button" :disabled="saving || !providerForm.default_model" @click="testModel">测试默认模型</button>

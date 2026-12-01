@@ -73,9 +73,6 @@ func NewRouter(cfg *config.Config, h *handler.Handler) http.Handler {
 	api.Handle("POST /admin/providers/models/update", admin(http.HandlerFunc(h.UpdateProviderModel)))
 	api.Handle("POST /admin/providers/test", admin(http.HandlerFunc(h.TestProviderConnection)))
 	api.Handle("POST /admin/providers/test-model", admin(http.HandlerFunc(h.TestProviderModel)))
-	api.Handle("GET /admin/image-model", admin(http.HandlerFunc(h.GetImageModel)))
-	api.Handle("POST /admin/image-model/save", admin(http.HandlerFunc(h.SaveImageModel)))
-
 	api.Handle("GET /images/status", middleware.RequireAccess(h.Auth.Tokens(), http.HandlerFunc(h.ImageGenerationStatus)))
 	api.Handle("POST /images/generations", middleware.RequireAccess(h.Auth.Tokens(), http.HandlerFunc(h.GenerateImage)))
 	imageAPI := middleware.RequireAPIOrAccess(h.Auth.Tokens(), cfg.ModelAPIKey, http.HandlerFunc(h.GenerateImage))
@@ -148,8 +145,6 @@ func NewRouter(cfg *config.Config, h *handler.Handler) http.Handler {
 	root.Handle("/agents/", api)
 	root.Handle("/admin/providers", api)
 	root.Handle("/admin/providers/", api)
-	root.Handle("/admin/image-model", api)
-	root.Handle("/admin/image-model/", api)
 	root.Handle("/images/", api)
 	root.Handle("/admin", spaFiles(cfg.WebDir))
 	root.Handle("/admin/", spaFiles(cfg.WebDir))

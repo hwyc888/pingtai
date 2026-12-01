@@ -166,20 +166,20 @@ The estimator is intentionally model-agnostic: ASCII text is budgeted at roughly
 The administrator page offers two explicit checks. **Test connection** calls the provider's `/models` endpoint and reports HTTP status, latency and model count without saving changes. **Test default model** sends a short Chat Completions request capped at 8 output tokens; the confirmation dialog warns that the upstream may charge for this request. Neither check returns or logs the provider API key.
 
 
-## Unified chat and image model providers (1.1.8)
+## Unified chat and image model providers (1.1.9)
 
-Chat and image models now share the same provider records in **平台管理 → 模型供应商**. Each provider stores one Base URL and one API key. After discovering or manually adding models, set each model's interface type to **Chat**, **Image**, or **Chat + Image**. Existing models default to Chat for backward compatibility; select Image for image-only models, or Chat + Image when the upstream model supports both endpoints.
+Chat and image models share the same provider records in **平台管理 → 模型供应商**. Each provider stores one Base URL and one API key. In each provider's model list, administrators manually classify every enabled model as **Chat**, **Image**, or **Chat + Image**. Existing and newly discovered models default to Chat for compatibility; mark image-only models as Image, or choose Chat + Image only when the upstream model supports both endpoints.
 
-The administrator chooses one enabled image model in the same provider-management page. The selected model automatically uses its owning provider's Base URL, API key and timeout; no second image-provider credential record is required. Chat provider activation and the chat model selector only include models marked as Chat-capable. Image generation only uses the separately selected model marked as Image-capable.
+There is no default image-model selection or image-generation enable switch in provider management. The built-in image creator lists every enabled Image-capable model and lets users switch models before each generation. Each request is routed to the selected model's owning provider and automatically uses that provider's Base URL, API key and timeout. The selected model preference is remembered in the current browser. Chat provider activation and the chat model selector only include models marked as Chat-capable.
 
-The previous standalone image provider settings are migrated into the shared provider list on startup. The legacy table is retained for compatibility, but new image requests no longer read credentials from it.
+The previous standalone image provider settings are migrated into the shared provider list on startup. The legacy table is retained for compatibility, but new image requests resolve the selected model directly from the shared provider and model records.
 
 Authenticated API routes:
 
 - `POST /v1/images/generations`: OpenAI-compatible image generation API; accepts the platform `MODEL_API_KEY` using `Authorization: Bearer` or `X-API-Key`, or a platform access token.
 - `POST /api/v1/images/generations`: alias of the API route above.
 - `POST /api/images/generations`: authenticated browser route used by the built-in image creator.
-- `GET /api/images/status`: returns whether image generation is enabled and the selected image model ID.
+- `GET /api/images/status`: returns all enabled Image-capable models, the preferred initial selection and provider IDs. Provider API keys are never returned.
 
 Example request:
 
@@ -189,6 +189,7 @@ curl -X POST "https://your-domain/v1/images/generations" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "your-selected-image-model",
+    "provider_id": 1,
     "prompt": "A watercolor illustration of a quiet campus library at sunrise",
     "size": "1024x1024",
     "quality": "medium",
@@ -197,7 +198,7 @@ curl -X POST "https://your-domain/v1/images/generations" \
   }'
 ```
 
-The platform enforces the image model selected by the administrator; a request that names a different model is rejected. Other image-generation parameters are forwarded to the upstream service, which validates model-specific options. The image response is passed through in OpenAI-compatible JSON format. Generated images are returned to the caller and can be downloaded from the web page; this release does not automatically archive generated outputs in the knowledge file center. Image generation is a billable upstream operation, so API callers should protect their platform API key and account for provider charges.
+The platform accepts any enabled Image-capable model. The optional `provider_id` request field identifies the owning provider when two providers expose the same model ID; it is removed before forwarding the request upstream. If the model ID is unique, `provider_id` can be omitted. A request for a disabled or non-image model is rejected. Other image-generation parameters are forwarded to the upstream service, which validates model-specific options. The image response is passed through in OpenAI-compatible JSON format. Generated images are returned to the caller and can be downloaded from the web page; this release does not automatically archive generated outputs in the knowledge file center. Image generation is a billable upstream operation, so API callers should protect their platform API key and account for provider charges.
 
 ## Knowledge base management
 

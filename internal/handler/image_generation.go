@@ -11,80 +11,44 @@ import (
 	"time"
 
 	"pingtai/internal/config"
-	"pingtai/internal/model"
 	"pingtai/internal/repository"
 	"pingtai/internal/service/openai"
 )
 
-func (h *Handler) GetImageModel(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ImageGenerationStatus(w http.ResponseWriter, r *http.Request) {
 	repo := repository.NewImageModelRepository(h.DB)
-	selection, err := repo.Selection(r.Context())
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusInternalServerError, "读取图片模型设置失败")
-		return
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		selection = model.ImageModelSelection{}
-	}
 	options, err := repo.Options(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "读取可用图片模型失败")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
-		"enabled": selection.Enabled,
-		"provider_id": selection.ProviderID,
-		"model_id": selection.ModelID,
-		"timeout_seconds": selection.TimeoutSeconds,
-		"options": options,
-	}})
-}
-
-func (h *Handler) SaveImageModel(w http.ResponseWriter, r *http.Request) {
-	payload, err := readJSONMap(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "请求参数错误")
-		return
-	}
-	providerID := int64(intValue(payload["provider_id"], 0))
-	modelID := strings.TrimSpace(stringValue(payload["model_id"]))
-	enabled := payload["enabled"] == true
-	timeoutSeconds := intValue(payload["timeout_seconds"], 300)
-	if err := repository.NewImageModelRepository(h.DB).Save(r.Context(), providerID, modelID, enabled, timeoutSeconds); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "msg": "图片模型设置已保存"})
-}
-
-func (h *Handler) ImageGenerationStatus(w http.ResponseWriter, r *http.Request) {
-	item, err := repository.NewImageModelRepository(h.DB).Active(r.Context())
-	if errors.Is(err, sql.ErrNoRows) {
+	if len(options) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
-			"enabled": false, "model": "", "provider": "",
+			"enabled": false, "model": "", "provider": "", "models": []any{},
 		}})
 		return
 	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "读取图片生成状态失败")
-		return
+
+	selected := options[0]
+	if preferred, err := repo.Selection(r.Context()); err == nil && preferred.Enabled {
+		for _, option := range options {
+			if option.ProviderID == preferred.ProviderID && option.ModelID == preferred.ModelID {
+				selected = option
+				break
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
-		"enabled": true, "model": item.ModelID, "provider": item.ProviderName,
+		"enabled": true,
+		"model": selected.ModelID,
+		"provider": selected.ProviderName,
+		"default_model": selected.ModelID,
+		"default_provider_id": selected.ProviderID,
+		"models": options,
 	}})
 }
 
 func (h *Handler) GenerateImage(w http.ResponseWriter, r *http.Request) {
-	provider, err := repository.NewImageModelRepository(h.DB).Active(r.Context())
-	if errors.Is(err, sql.ErrNoRows) {
-		writeModelError(w, http.StatusServiceUnavailable, "No enabled image model is configured; ask an administrator to select an image model from the existing provider list", "server_error", "image_generation_not_configured", "")
-		return
-	}
-	if err != nil {
-		writeModelError(w, http.StatusInternalServerError, "Cannot read image model configuration", "server_error", "image_model_unavailable", "")
-		return
-	}
-
 	r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -106,18 +70,77 @@ func (h *Handler) GenerateImage(w http.ResponseWriter, r *http.Request) {
 		writeModelError(w, http.StatusBadRequest, "prompt is required and must be a non-empty string", "invalid_request_error", "invalid_prompt", "prompt")
 		return
 	}
+
+	requestedModel := ""
 	if rawModel, exists := payload["model"]; exists {
-		var requestedModel string
 		if err := json.Unmarshal(rawModel, &requestedModel); err != nil {
 			writeModelError(w, http.StatusBadRequest, "model must be a string", "invalid_request_error", "invalid_model", "model")
 			return
 		}
-		if strings.TrimSpace(requestedModel) != "" && strings.TrimSpace(requestedModel) != provider.ModelID {
-			writeModelError(w, http.StatusBadRequest, "The requested image model is not selected by the platform administrator", "invalid_request_error", "image_model_not_allowed", "model")
+		requestedModel = strings.TrimSpace(requestedModel)
+	}
+	requestedProviderID := int64(0)
+	if rawProviderID, exists := payload["provider_id"]; exists {
+		if err := json.Unmarshal(rawProviderID, &requestedProviderID); err != nil || requestedProviderID < 1 {
+			writeModelError(w, http.StatusBadRequest, "provider_id must be a positive integer", "invalid_request_error", "invalid_provider_id", "provider_id")
 			return
 		}
 	}
+
+	repo := repository.NewImageModelRepository(h.DB)
+	options, err := repo.Options(r.Context())
+	if err != nil {
+		writeModelError(w, http.StatusInternalServerError, "Cannot read enabled image models", "server_error", "image_model_unavailable", "")
+		return
+	}
+	if len(options) == 0 {
+		writeModelError(w, http.StatusServiceUnavailable, "No enabled image-capable model is configured; ask an administrator to enable an Image model in the provider model list", "server_error", "image_generation_not_configured", "")
+		return
+	}
+
+	if requestedModel == "" {
+		if requestedProviderID == 0 {
+			if preferred, err := repo.Selection(r.Context()); err == nil && preferred.Enabled {
+				for _, option := range options {
+					if option.ProviderID == preferred.ProviderID && option.ModelID == preferred.ModelID {
+						requestedProviderID = option.ProviderID
+						requestedModel = option.ModelID
+						break
+					}
+				}
+			}
+		}
+		if requestedModel == "" {
+			for _, option := range options {
+				if requestedProviderID == 0 || option.ProviderID == requestedProviderID {
+					requestedProviderID = option.ProviderID
+					requestedModel = option.ModelID
+					break
+				}
+			}
+		}
+		if requestedModel == "" {
+			writeModelError(w, http.StatusBadRequest, "No enabled image model belongs to the requested provider", "invalid_request_error", "image_model_not_allowed", "model")
+			return
+		}
+	}
+
+	provider, err := repo.GetByModel(r.Context(), requestedProviderID, requestedModel)
+	if errors.Is(err, repository.ErrAmbiguousImageModel) {
+		writeModelError(w, http.StatusBadRequest, "This model ID is available from multiple providers; include provider_id to select the intended provider", "invalid_request_error", "image_model_ambiguous", "provider_id")
+		return
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		writeModelError(w, http.StatusBadRequest, "The requested model is not enabled as an image model", "invalid_request_error", "image_model_not_allowed", "model")
+		return
+	}
+	if err != nil {
+		writeModelError(w, http.StatusInternalServerError, "Cannot resolve the selected image model", "server_error", "image_model_unavailable", "")
+		return
+	}
+
 	payload["model"], _ = json.Marshal(provider.ModelID)
+	delete(payload, "provider_id")
 	body, err = json.Marshal(payload)
 	if err != nil {
 		writeModelError(w, http.StatusBadRequest, "Cannot encode image generation request", "invalid_request_error", "invalid_request", "")
@@ -137,7 +160,7 @@ func (h *Handler) GenerateImage(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	response, err := client.GenerateImage(ctx, body)
 	if err != nil {
-		writeModelError(w, http.StatusBadGateway, "Cannot reach the configured image model provider", "api_error", "image_upstream_unavailable", "")
+		writeModelError(w, http.StatusBadGateway, "Cannot reach the selected image model provider", "api_error", "image_upstream_unavailable", "")
 		return
 	}
 	proxyModelResponse(w, response)
