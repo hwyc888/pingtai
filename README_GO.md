@@ -166,18 +166,20 @@ The estimator is intentionally model-agnostic: ASCII text is budgeted at roughly
 The administrator page offers two explicit checks. **Test connection** calls the provider's `/models` endpoint and reports HTTP status, latency and model count without saving changes. **Test default model** sends a short Chat Completions request capped at 8 output tokens; the confirmation dialog warns that the upstream may charge for this request. Neither check returns or logs the provider API key.
 
 
-## Image generation (1.1.7)
+## Unified chat and image model providers (1.1.8)
 
-Image generation uses a separate provider configuration and does not change the active chat provider. An administrator opens **平台管理 → 图片生成**, enables the feature, and enters the image provider's OpenAI-compatible API Base URL, API key and image model ID. The API key is stored in SQLite and is never returned to the browser. The configured provider must implement `POST /images/generations`; a chat-only compatible endpoint is not sufficient.
+Chat and image models now share the same provider records in **平台管理 → 模型供应商**. Each provider stores one Base URL and one API key. After discovering or manually adding models, set each model's interface type to **Chat**, **Image**, or **Chat + Image**. Existing models default to Chat for backward compatibility; select Image for image-only models, or Chat + Image when the upstream model supports both endpoints.
 
-The default model suggestion is `gpt-image-2.5-sunburst`. The model ID is configurable because image-model availability differs between providers. The OpenAI Images API returns image data as `data[0].b64_json` for GPT Image models. The web page at `/images` provides prompt entry, size, quality, background and output-format controls, image preview and download.
+The administrator chooses one enabled image model in the same provider-management page. The selected model automatically uses its owning provider's Base URL, API key and timeout; no second image-provider credential record is required. Chat provider activation and the chat model selector only include models marked as Chat-capable. Image generation only uses the separately selected model marked as Image-capable.
+
+The previous standalone image provider settings are migrated into the shared provider list on startup. The legacy table is retained for compatibility, but new image requests no longer read credentials from it.
 
 Authenticated API routes:
 
 - `POST /v1/images/generations`: OpenAI-compatible image generation API; accepts the platform `MODEL_API_KEY` using `Authorization: Bearer` or `X-API-Key`, or a platform access token.
 - `POST /api/v1/images/generations`: alias of the API route above.
 - `POST /api/images/generations`: authenticated browser route used by the built-in image creator.
-- `GET /api/images/status`: returns whether image generation is enabled and the configured model ID to the signed-in user.
+- `GET /api/images/status`: returns whether image generation is enabled and the selected image model ID.
 
 Example request:
 
@@ -186,7 +188,7 @@ curl -X POST "https://your-domain/v1/images/generations" \
   -H "Authorization: Bearer your-platform-client-key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-image-2.5-sunburst",
+    "model": "your-selected-image-model",
     "prompt": "A watercolor illustration of a quiet campus library at sunrise",
     "size": "1024x1024",
     "quality": "medium",
@@ -249,7 +251,7 @@ SQLite is the only runtime database. The server creates `data/pingtai.db` automa
 
 Open /admin and add an OpenAI-compatible provider. Enter the upstream Base URL and API key, save it, then discover models. Select the enabled models and choose a default model. Activate the provider and restart the service. The first-run OpenAI-compatible environment settings are imported into this same provider list when available.
 
-Save the supplier details first, then use **Discover models**. Discovery uses the saved Base URL and API key, requires an authenticated administrator, has a 20-second timeout and accepts up to 4 MB of model-list JSON. If the upstream does not support /models or denies access, the page reports the failure without deleting the supplier configuration. The model list supports enable/disable and manual context/output-token metadata. Returned models may include non-chat models; only enable models that support Chat Completions.
+Save the supplier details first, then use **Discover models**. Discovery uses the saved Base URL and API key, requires an authenticated administrator, has a 20-second timeout and accepts up to 4 MB of model-list JSON. If the upstream does not support /models or denies access, the page reports the failure without deleting the supplier configuration. The model list supports enable/disable, manual context/output-token metadata, and an explicit interface type: Chat, Image, or Chat + Image. New discovered models default to Chat for compatibility; administrators must mark image-only models as Image. The platform's chat selector and active chat provider only include Chat-capable models. The image creator only includes enabled Image-capable models.
 
 Enabled models and the default model are stored with the provider in SQLite. After restart they appear in the built-in chat model selector, with the default selected first. Selecting another model routes the next message to that model while retaining the conversation history. If the chosen model does not support the existing image/context format, choose a compatible model. An empty model list leaves chat unavailable until an administrator configures a provider.
 
@@ -274,7 +276,7 @@ The upstream API key is used only between this server and the provider. The sepa
 
 OPENAI_MAX_TOKENS and OPENAI_SYSTEM_PROMPT apply only to this platform's web chat. A zero output limit leaves the decision to the upstream (recommended for reasoning models and providers with different token-limit parameters). Standard API requests retain the caller's own generation parameters and system/developer messages.
 
-This is Chat Completions protocol compatibility, not a universal protocol converter. Providers must expose an OpenAI-compatible endpoint. It is suitable for compatible endpoints from OpenAI, DeepSeek, Qwen/DashScope, SiliconFlow, model gateways and local vLLM/Ollama/LM Studio deployments, subject to their actual API support. Native Anthropic Messages, Gemini generateContent, Azure api-key authentication, OpenAI Responses, embeddings, audio and image-generation endpoints are not implemented here. Images, tools, JSON schema and other capabilities still require support from the chosen model/provider. No automatic fallback, parameter guessing or retry is performed, to avoid duplicate charges or silently changing request semantics.
+This is OpenAI-compatible API routing, not a universal protocol converter. Chat providers must expose an OpenAI-compatible Chat Completions endpoint. The built-in image creator uses the same saved provider Base URL and API key as the selected Image-capable model, and sends requests to the OpenAI-compatible Images API `/images/generations` endpoint. It is suitable only when the provider actually supports both the selected model and that endpoint. Native Anthropic Messages, Gemini generateContent, Azure api-key authentication, OpenAI Responses, embeddings and audio are not implemented here. Chat images, tools, JSON schema and other capabilities still require support from the chosen chat model/provider. No automatic fallback, parameter guessing or retry is performed, to avoid duplicate charges or silently changing request semantics.
 
 ### Legacy CTYun service
 

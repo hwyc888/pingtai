@@ -84,3 +84,49 @@ func TestProviderRepositoryCanAddManualModelWithoutDiscovery(t *testing.T) {
 		t.Fatalf("disabled manual model should not be active: models=%#v err=%v", models, err)
 	}
 }
+
+func TestProviderModelCapabilitiesSeparateChatFromImageModels(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewProviderRepository(db)
+	id, err := repo.Save(ctx, model.Provider{Name: "shared-provider", BaseURL: "https://api.example.com/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateModelWithCapabilities(ctx, id, "chat-model", nil, nil, true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateModelWithCapabilities(ctx, id, "image-model", nil, nil, true, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Activate(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	_, activeModels, err := repo.Active(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(activeModels) != 1 || activeModels[0].ModelID != "chat-model" {
+		t.Fatalf("active chat provider exposed non-chat models: %#v", activeModels)
+	}
+	all, err := repo.Models(ctx, id, true)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("could not list shared provider models: %#v %v", all, err)
+	}
+	for _, item := range all {
+		if item.ModelID == "chat-model" && (!item.SupportsChat || item.SupportsImage) {
+			t.Fatalf("chat model capability mismatch: %#v", item)
+		}
+		if item.ModelID == "image-model" && (item.SupportsChat || !item.SupportsImage) {
+			t.Fatalf("image model capability mismatch: %#v", item)
+		}
+	}
+}
+

@@ -25,4 +25,6 @@ type ProviderModel struct {
 	MaxOutputTokens *int64
 	Enabled         bool
 	DiscoveredAt    *time.Time
+	SupportsChat    bool
+	SupportsImage   bool
 }

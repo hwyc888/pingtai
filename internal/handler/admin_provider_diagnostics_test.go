@@ -36,7 +36,7 @@ func newProviderActionTestHandler(t *testing.T, upstream string) (*Handler, int6
 		t.Fatal(err)
 	}
 	if err := providers.ReplaceModels(ctx, id, []model.ProviderModel{{
-		ProviderID: id, ModelID: "model-a", Enabled: true,
+		ProviderID: id, ModelID: "model-a", Enabled: true, SupportsChat: true,
 	}}); err != nil {
 		t.Fatal(err)
 	}
