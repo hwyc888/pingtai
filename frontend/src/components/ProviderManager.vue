@@ -32,6 +32,9 @@ const manualModelId = ref('')
 const showAdvanced = ref(false)
 const showApiKey = ref(false)
 const providerModels = ref([])
+const imageModelOptions = ref([])
+const imageModelConfig = ref({ enabled: false, provider_id: 0, model_id: '' })
+const imageSaving = ref(false)
 const providerForm = ref(blankProvider())
 
 function blankProvider() {
@@ -64,6 +67,19 @@ const filteredModels = computed(() => {
   return providerModels.value.filter((item) => item.model_id.toLowerCase().includes(query))
 })
 const enabledModelCount = computed(() => providerModels.value.filter((item) => item.enabled).length)
+const enabledChatModelCount = computed(() => providerModels.value.filter((item) => item.enabled && item.supports_chat).length)
+const enabledImageModelCount = computed(() => providerModels.value.filter((item) => item.enabled && item.supports_image).length)
+const imageModelKey = computed({
+  get: () => imageModelConfig.value.provider_id && imageModelConfig.value.model_id
+    ? String(imageModelConfig.value.provider_id) + ':' + imageModelConfig.value.model_id
+    : '',
+  set: (value) => {
+    const key = String(value || '')
+    const separator = key.indexOf(':')
+    imageModelConfig.value.provider_id = separator > 0 ? Number(key.slice(0, separator)) : 0
+    imageModelConfig.value.model_id = separator > 0 ? key.slice(separator + 1) : ''
+  },
+})
 
 function unwrap(result) {
   const code = Number(result?.code)
@@ -82,15 +98,60 @@ async function loadProviders() {
   providers.value = Array.isArray(data) ? data : []
 }
 
+function normalizeModel(item) {
+  const supportsChat = item.supports_chat !== false
+  const supportsImage = Boolean(item.supports_image)
+  return {
+    ...item,
+    supports_chat: supportsChat,
+    supports_image: supportsImage,
+    interface_type: supportsChat && supportsImage ? 'both' : (supportsImage ? 'image' : 'chat'),
+  }
+}
+
+async function loadImageModelConfig() {
+  const data = unwrap(await api.get('/admin/image-model'))
+  imageModelOptions.value = Array.isArray(data.options) ? data.options : []
+  imageModelConfig.value = {
+    enabled: Boolean(data.enabled),
+    provider_id: Number(data.provider_id || 0),
+    model_id: data.model_id || '',
+  }
+}
+
 async function load() {
   loading.value = true
   errorMessage.value = ''
   try {
-    await loadProviders()
+    await Promise.all([loadProviders(), loadImageModelConfig()])
   } catch (error) {
-    errorMessage.value = error?.message || '读取供应商列表失败'
+    errorMessage.value = error?.message || '读取模型供应商或图片模型配置失败'
   } finally {
     loading.value = false
+  }
+}
+
+async function saveImageModel() {
+  imageSaving.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    if (imageModelConfig.value.enabled && (!imageModelConfig.value.provider_id || !imageModelConfig.value.model_id)) {
+      throw new Error('请先选择一个已标记为图片模型的模型。')
+    }
+    await api.post('/admin/image-model/save', {
+      provider_id: imageModelConfig.value.provider_id,
+      model_id: imageModelConfig.value.model_id,
+      enabled: Boolean(imageModelConfig.value.enabled),
+    })
+    await loadImageModelConfig()
+    successMessage.value = imageModelConfig.value.enabled
+      ? '默认图片模型已保存，图片生成将直接使用该模型所属供应商的 API 地址和密钥。'
+      : '图片生成已停用，供应商配置和模型分类均已保留。'
+  } catch (error) {
+    errorMessage.value = error?.message || '保存图片模型设置失败'
+  } finally {
+    imageSaving.value = false
   }
 }
 
@@ -135,7 +196,7 @@ function editProvider(provider) {
     timeout_seconds: Number(provider.timeout_seconds || 180),
     system_prompt: provider.system_prompt || '',
   }
-  providerModels.value = (provider.models || []).map((item) => ({ ...item }))
+  providerModels.value = (provider.models || []).map(normalizeModel)
   modelSearch.value = ''
   showAdvanced.value = false
   showApiKey.value = false
@@ -200,13 +261,13 @@ async function discoverModels() {
   try {
     const id = await persistProvider()
     const data = unwrap(await api.post('/admin/providers/discover', { id }))
-    providerModels.value = Array.isArray(data.models) ? data.models.map((item) => ({ ...item })) : []
-    if (!providerForm.value.default_model || !providerModels.value.some((item) => item.model_id === providerForm.value.default_model && item.enabled)) {
-      providerForm.value.default_model = providerModels.value.find((item) => item.enabled)?.model_id || ''
+    providerModels.value = Array.isArray(data.models) ? data.models.map(normalizeModel) : []
+    if (!providerModels.value.some((item) => item.model_id === providerForm.value.default_model && item.enabled && item.supports_chat)) {
+      providerForm.value.default_model = providerModels.value.find((item) => item.enabled && item.supports_chat)?.model_id || ''
     }
-    await loadProviders()
+    await Promise.all([loadProviders(), loadImageModelConfig()])
     successMessage.value = providerModels.value.length
-      ? '已获取 ' + providerModels.value.length + ' 个模型。勾选要开放给对话使用的模型，并设置默认模型。'
+      ? '已获取 ' + providerModels.value.length + ' 个模型。请分别标记每个模型支持对话接口、图片接口或两者。'
       : '接口连接成功，但没有返回可用模型。'
   } catch (error) {
     errorMessage.value = error?.message || '获取模型失败，请检查 API Key 和请求地址。'
@@ -217,15 +278,15 @@ async function discoverModels() {
 
 function onModelToggle(model) {
   if (!model.enabled && providerForm.value.default_model === model.model_id) {
-    providerForm.value.default_model = providerModels.value.find((item) => item.enabled)?.model_id || ''
+    providerForm.value.default_model = providerModels.value.find((item) => item.enabled && item.supports_chat)?.model_id || ''
   }
-  if (model.enabled && !providerForm.value.default_model) {
+  if (model.enabled && model.supports_chat && !providerForm.value.default_model) {
     providerForm.value.default_model = model.model_id
   }
 }
 
 function setDefaultModel(model) {
-  if (!model.enabled) return
+  if (!model.enabled || !model.supports_chat) return
   providerForm.value.default_model = model.model_id
 }
 
@@ -233,17 +294,18 @@ function selectAllModels(enabled) {
   providerModels.value.forEach((item) => { item.enabled = enabled })
   if (!enabled) {
     providerForm.value.default_model = ''
-  } else if (!providerForm.value.default_model) {
-    providerForm.value.default_model = providerModels.value[0]?.model_id || ''
+  } else if (!providerModels.value.some((item) => item.enabled && item.supports_chat && item.model_id === providerForm.value.default_model)) {
+    providerForm.value.default_model = providerModels.value.find((item) => item.enabled && item.supports_chat)?.model_id || ''
   }
 }
 
 async function saveModelConfiguration() {
   if (!providerForm.value.id) throw new Error('请先保存供应商。')
   const enabled = providerModels.value.filter((item) => item.enabled)
-  if (!enabled.length) throw new Error('至少启用一个模型，才能用于平台对话。')
-  if (!enabled.some((item) => item.model_id === providerForm.value.default_model)) {
-    providerForm.value.default_model = enabled[0].model_id
+  if (!enabled.length) throw new Error('至少启用一个模型。')
+  const chatModels = enabled.filter((item) => item.supports_chat)
+  if (!chatModels.some((item) => item.model_id === providerForm.value.default_model)) {
+    providerForm.value.default_model = chatModels[0]?.model_id || ''
   }
   await persistProvider()
   for (const item of providerModels.value) {
@@ -253,9 +315,11 @@ async function saveModelConfiguration() {
       context_length: item.context_length ? Number(item.context_length) : null,
       max_output_tokens: item.max_output_tokens ? Number(item.max_output_tokens) : null,
       enabled: Boolean(item.enabled),
+      supports_chat: Boolean(item.supports_chat),
+      supports_image: Boolean(item.supports_image),
     })
   }
-  await loadProviders()
+  await Promise.all([loadProviders(), loadImageModelConfig()])
 }
 
 async function saveModels() {
@@ -300,17 +364,21 @@ async function addManualModel() {
       context_length: null,
       max_output_tokens: null,
       enabled: true,
+      supports_chat: true,
+      supports_image: false,
     })
-    providerModels.value.push({
+    providerModels.value.push(normalizeModel({
       model_id: modelID,
       context_length: null,
       max_output_tokens: null,
       enabled: true,
-    })
+      supports_chat: true,
+      supports_image: false,
+    }))
     if (!providerForm.value.default_model) providerForm.value.default_model = modelID
     manualModelId.value = ''
-    await loadProviders()
-    successMessage.value = '已添加模型 ' + modelID + '。'
+    await Promise.all([loadProviders(), loadImageModelConfig()])
+    successMessage.value = '已添加模型 ' + modelID + '，默认归类为对话模型；可在模型列表中调整接口类型。'
   } catch (error) {
     errorMessage.value = error?.message || '添加模型失败'
   } finally {
@@ -334,8 +402,8 @@ async function testConnection() {
 }
 
 async function testModel() {
-  if (!providerForm.value.default_model) {
-    errorMessage.value = '请先获取模型并选择默认模型。'
+  if (!providerForm.value.default_model || !providerModels.value.some((item) => item.enabled && item.supports_chat && item.model_id === providerForm.value.default_model)) {
+    errorMessage.value = '请先选择一个已启用的对话模型作为默认模型。'
     return
   }
   if (!window.confirm('将向上游发送一条简短测试请求，可能产生少量 API 费用。是否继续？')) return
@@ -362,6 +430,8 @@ async function activateProvider() {
   successMessage.value = ''
   try {
     if (!providerForm.value.id) throw new Error('请先保存供应商并获取模型。')
+    if (!enabledChatModelCount.value) throw new Error('当前供应商没有启用的对话模型，不能设为聊天默认供应商。')
+    if (!providerForm.value.default_model) throw new Error('请先选择一个对话默认模型。')
     await saveModelConfiguration()
     unwrap(await api.post('/admin/providers/activate', {
       id: providerForm.value.id,
@@ -378,7 +448,7 @@ async function activateProvider() {
 }
 
 async function activateFromList(provider) {
-  if (!provider.default_model || !(provider.models || []).some((item) => item.enabled && item.model_id === provider.default_model)) {
+  if (!provider.default_model || !(provider.models || []).some((item) => item.enabled && item.supports_chat && item.model_id === provider.default_model)) {
     editProvider(provider)
     errorMessage.value = '请先选择一个已启用的默认模型，再启用供应商。'
     return
@@ -436,7 +506,7 @@ onMounted(load)
         <div>
           <p class="pm-eyebrow">MODEL PROVIDERS</p>
           <h2>模型供应商</h2>
-          <p>统一管理 API 地址、密钥和可用模型。一个供应商可以启用多个模型。</p>
+          <p>每个供应商只配置一套 API 地址和密钥；在模型列表中分别标记对话接口和图片接口。</p>
         </div>
         <button class="admin-primary pm-add-button" type="button" @click="openAddProvider">＋ 添加供应商</button>
       </header>
@@ -449,6 +519,35 @@ onMounted(load)
           <strong>{{ activeProvider.name }}</strong>
           <span class="pm-active-model">{{ activeProvider.default_model || '尚未设置默认模型' }}</span>
         </div>
+
+        <section class="pm-image-model-card">
+          <div class="pm-image-model-heading">
+            <div>
+              <strong>图片生成默认模型</strong>
+              <small>从已配置的供应商和模型中选择，不需要重复填写 API 地址或 Key</small>
+            </div>
+            <label class="pm-image-model-switch">
+              <input v-model="imageModelConfig.enabled" type="checkbox" />
+              <span>启用图片生成</span>
+            </label>
+          </div>
+          <div class="pm-image-model-controls">
+            <label>
+              <span>默认图片模型</span>
+              <select v-model="imageModelKey" :disabled="!imageModelOptions.length">
+                <option value="">请选择已标记的图片模型</option>
+                <option v-for="item in imageModelOptions" :key="item.provider_id + ':' + item.model_id" :value="item.provider_id + ':' + item.model_id">
+                  {{ item.provider_name }} · {{ item.model_id }}
+                </option>
+              </select>
+            </label>
+            <button class="admin-primary" type="button" :disabled="imageSaving || (imageModelConfig.enabled && !imageModelKey)" @click="saveImageModel">
+              {{ imageSaving ? '正在保存…' : '保存图片模型' }}
+            </button>
+          </div>
+          <p v-if="!imageModelOptions.length" class="pm-image-model-empty">当前还没有图片模型。编辑任一供应商，在模型列表中把对应模型的接口类型设置为「图片」或「对话 + 图片」，保存后即可在这里选择。</p>
+          <p v-else class="pm-image-model-hint">图片生成会自动使用所选模型所属供应商的 Base URL、API Key 和超时配置。</p>
+        </section>
 
         <div v-if="providers.length" class="pm-provider-grid">
           <article v-for="provider in providers" :key="provider.id" class="pm-provider-card" :class="{ 'is-active': provider.active }">
@@ -466,10 +565,11 @@ onMounted(load)
               <span class="pm-provider-protocol">OpenAI 兼容</span>
             </div>
             <div class="pm-provider-info">
-              <div><span>可用模型</span><strong>{{ (provider.models || []).filter((item) => item.enabled).length }}</strong></div>
-              <div class="pm-default-model"><span>默认模型</span><strong>{{ provider.default_model || '未设置' }}</strong></div>
+              <div><span>对话模型</span><strong>{{ (provider.models || []).filter((item) => item.enabled && item.supports_chat).length }}</strong></div>
+              <div><span>图片模型</span><strong>{{ (provider.models || []).filter((item) => item.enabled && item.supports_image).length }}</strong></div>
               <div><span>API Key</span><strong>{{ provider.has_api_key ? '已配置' : '未配置' }}</strong></div>
             </div>
+            <div class="pm-provider-default-model">聊天默认：{{ provider.default_model || '未设置' }}</div>
             <footer class="pm-provider-actions">
               <button class="pm-action-edit" type="button" @click="editProvider(provider)">编辑配置</button>
               <button v-if="!provider.active" class="pm-action-enable" type="button" :disabled="saving" @click="activateFromList(provider)">设为默认</button>
@@ -589,7 +689,7 @@ onMounted(load)
 
       <section v-if="providerModels.length" class="pm-model-panel">
         <header class="pm-model-header">
-          <div><h3>模型列表</h3><p>已发现 {{ providerModels.length }} 个模型，已启用 {{ enabledModelCount }} 个</p></div>
+          <div><h3>模型列表</h3><p>已发现 {{ providerModels.length }} 个 · 启用 {{ enabledModelCount }} 个 · 对话 {{ enabledChatModelCount }} 个 · 图片 {{ enabledImageModelCount }} 个</p></div>
           <div class="pm-model-tools">
             <button type="button" @click="selectAllModels(true)">全部启用</button>
             <button type="button" @click="selectAllModels(false)">全部停用</button>
@@ -597,9 +697,9 @@ onMounted(load)
         </header>
         <div class="pm-model-toolbar">
           <div class="pm-search-box"><span>⌕</span><input v-model="modelSearch" placeholder="搜索模型 ID" /></div>
-          <label class="pm-default-select"><span>默认模型（此供应商）</span>
+          <label class="pm-default-select"><span>聊天默认模型</span>
             <select v-model="providerForm.default_model">
-              <option v-for="item in providerModels.filter((model) => model.enabled)" :key="item.model_id" :value="item.model_id">{{ item.model_id }}</option>
+              <option v-for="item in providerModels.filter((model) => model.enabled && model.supports_chat)" :key="item.model_id" :value="item.model_id">{{ item.model_id }}</option>
             </select>
           </label>
         </div>
@@ -609,21 +709,29 @@ onMounted(load)
               <input v-model="model.enabled" type="checkbox" @change="onModelToggle(model)" />
               <span class="pm-model-name">{{ model.model_id }}</span>
             </label>
+            <label class="pm-model-type">
+              <span>接口类型</span>
+              <select v-model="model.interface_type" @change="setModelInterfaceType(model)">
+                <option value="chat">对话模型</option>
+                <option value="image">图片模型</option>
+                <option value="both">对话 + 图片</option>
+              </select>
+            </label>
             <input v-model.number="model.context_length" class="pm-metadata-input" type="number" min="1" placeholder="上下文" title="上下文长度（可选）" />
             <input v-model.number="model.max_output_tokens" class="pm-metadata-input" type="number" min="1" placeholder="输出上限" title="最大输出 Token（可选）" />
             <button type="button" class="pm-default-star" :class="{ selected: providerForm.default_model === model.model_id }"
-              :disabled="!model.enabled" @click="setDefaultModel(model)" :title="model.enabled ? '设为默认模型' : '请先启用模型'">
-              {{ providerForm.default_model === model.model_id ? '默认' : '设为此供应商默认' }}
+              :disabled="!model.enabled || !model.supports_chat" @click="setDefaultModel(model)" :title="model.enabled && model.supports_chat ? '设为聊天默认模型' : '请启用对话接口'">
+              {{ providerForm.default_model === model.model_id ? '聊天默认' : '设为聊天默认' }}
             </button>
           </div>
           <p v-if="!filteredModels.length" class="pm-empty-models">没有匹配的模型。</p>
         </div>
         <footer class="pm-model-footer">
-          <span>只有启用的模型会出现在对话模型选择器中。</span>
+          <span>只有标记为「对话」的模型会出现在聊天选择器；图片模型需在上方设置默认模型。</span>
           <div>
             <button class="admin-secondary" type="button" :disabled="saving" @click="saveModels">保存模型设置</button>
             <button class="admin-secondary" type="button" :disabled="saving || !providerForm.default_model" @click="testModel">测试默认模型</button>
-            <button class="admin-primary" type="button" :disabled="saving || !enabledModelCount" @click="activateProvider">保存并启用此供应商</button>
+            <button class="admin-primary" type="button" :disabled="saving || !enabledChatModelCount" @click="activateProvider">保存并启用聊天供应商</button>
           </div>
         </footer>
       </section>
