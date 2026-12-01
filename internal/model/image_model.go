@@ -9,9 +9,10 @@ type ImageModelOption struct {
 }
 
 type ImageModelSelection struct {
-	ProviderID int64
-	ModelID    string
-	Enabled    bool
+	ProviderID     int64
+	ModelID        string
+	Enabled        bool
+	TimeoutSeconds int
 }
 
 type ImageModelConfig struct {

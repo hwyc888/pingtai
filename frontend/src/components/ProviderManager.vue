@@ -33,7 +33,7 @@ const showAdvanced = ref(false)
 const showApiKey = ref(false)
 const providerModels = ref([])
 const imageModelOptions = ref([])
-const imageModelConfig = ref({ enabled: false, provider_id: 0, model_id: '' })
+const imageModelConfig = ref({ enabled: false, provider_id: 0, model_id: '', timeout_seconds: 300 })
 const imageSaving = ref(false)
 const providerForm = ref(blankProvider())
 
@@ -116,6 +116,7 @@ async function loadImageModelConfig() {
     enabled: Boolean(data.enabled),
     provider_id: Number(data.provider_id || 0),
     model_id: data.model_id || '',
+    timeout_seconds: Number(data.timeout_seconds || 300),
   }
 }
 
@@ -143,6 +144,7 @@ async function saveImageModel() {
       provider_id: imageModelConfig.value.provider_id,
       model_id: imageModelConfig.value.model_id,
       enabled: Boolean(imageModelConfig.value.enabled),
+      timeout_seconds: Number(imageModelConfig.value.timeout_seconds || 300),
     })
     await loadImageModelConfig()
     successMessage.value = imageModelConfig.value.enabled
@@ -349,7 +351,7 @@ async function addManualModel() {
   if (providerModels.value.some((item) => item.model_id === modelID)) {
     const existing = providerModels.value.find((item) => item.model_id === modelID)
     existing.enabled = true
-    if (!providerForm.value.default_model) providerForm.value.default_model = modelID
+    if (!providerForm.value.default_model && existing.supports_chat) providerForm.value.default_model = modelID
     manualModelId.value = ''
     successMessage.value = '该模型已存在，已重新启用。'
     return
@@ -540,6 +542,10 @@ onMounted(load)
                   {{ item.provider_name }} · {{ item.model_id }}
                 </option>
               </select>
+            </label>
+            <label class="pm-image-model-timeout">
+              <span>图片生成超时（秒）</span>
+              <input v-model.number="imageModelConfig.timeout_seconds" type="number" min="1" max="3600" />
             </label>
             <button class="admin-primary" type="button" :disabled="imageSaving || (imageModelConfig.enabled && !imageModelKey)" @click="saveImageModel">
               {{ imageSaving ? '正在保存…' : '保存图片模型' }}

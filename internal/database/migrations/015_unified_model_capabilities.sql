@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS ai_image_model_config (
   provider_id INTEGER NOT NULL,
   model_id TEXT NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 0,
+  timeout_seconds INTEGER NOT NULL DEFAULT 300,
   updated_at DATETIME NOT NULL,
   FOREIGN KEY(provider_id) REFERENCES ai_provider(id) ON DELETE CASCADE
 );
@@ -55,8 +56,9 @@ ON CONFLICT(provider_id, model_id) DO UPDATE SET
   updated_at = CURRENT_TIMESTAMP;
 
 INSERT OR IGNORE INTO ai_image_model_config
-  (id, provider_id, model_id, enabled, updated_at)
-SELECT 1, p.id, old.model, old.enabled, CURRENT_TIMESTAMP
+  (id, provider_id, model_id, enabled, timeout_seconds, updated_at)
+SELECT 1, p.id, old.model, old.enabled,
+  CASE WHEN old.timeout_seconds > 0 THEN old.timeout_seconds ELSE 300 END, CURRENT_TIMESTAMP
 FROM ai_image_provider old
 JOIN ai_provider p ON p.base_url = old.base_url AND p.api_key = old.api_key
 WHERE old.id = 1 AND old.model <> '';

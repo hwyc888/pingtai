@@ -35,6 +35,7 @@ func (h *Handler) GetImageModel(w http.ResponseWriter, r *http.Request) {
 		"enabled": selection.Enabled,
 		"provider_id": selection.ProviderID,
 		"model_id": selection.ModelID,
+		"timeout_seconds": selection.TimeoutSeconds,
 		"options": options,
 	}})
 }
@@ -48,7 +49,8 @@ func (h *Handler) SaveImageModel(w http.ResponseWriter, r *http.Request) {
 	providerID := int64(intValue(payload["provider_id"], 0))
 	modelID := strings.TrimSpace(stringValue(payload["model_id"]))
 	enabled := payload["enabled"] == true
-	if err := repository.NewImageModelRepository(h.DB).Save(r.Context(), providerID, modelID, enabled); err != nil {
+	timeoutSeconds := intValue(payload["timeout_seconds"], 300)
+	if err := repository.NewImageModelRepository(h.DB).Save(r.Context(), providerID, modelID, enabled, timeoutSeconds); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

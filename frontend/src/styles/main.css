@@ -3003,7 +3003,8 @@ button:disabled { cursor: not-allowed; }
 .pm-image-model-heading small,.pm-image-model-hint,.pm-image-model-empty { color: #939cb0; font-size: 10px; line-height: 1.6; }
 .pm-image-model-switch { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; color: #64708a; font-size: 11px; font-weight: 650; }
 .pm-image-model-switch input { width: 16px; height: 16px; accent-color: #5269d7; }
-.pm-image-model-controls { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 12px; margin-top: 14px; }
+.pm-image-model-controls { display: grid; grid-template-columns: minmax(0,1fr) minmax(130px,170px) auto; align-items: end; gap: 12px; margin-top: 14px; }
+.pm-image-model-timeout input { width: 100%; min-width: 0; height: 39px; padding: 0 10px; border: 1px solid #e1e5ef; border-radius: 9px; color: #46516e; font-size: 11px; background: #fff; }
 .pm-image-model-controls label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: #77819a; font-size: 10px; }
 .pm-image-model-controls select { width: 100%; min-width: 0; height: 39px; padding: 0 10px; border: 1px solid #e1e5ef; border-radius: 9px; color: #46516e; font-size: 11px; background: #fff; }
 .pm-image-model-controls button { min-height: 39px; white-space: nowrap; }
