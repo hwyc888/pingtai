@@ -166,13 +166,13 @@ The estimator is intentionally model-agnostic: ASCII text is budgeted at roughly
 The administrator page offers two explicit checks. **Test connection** calls the provider's `/models` endpoint and reports HTTP status, latency and model count without saving changes. **Test default model** sends a short Chat Completions request capped at 8 output tokens; the confirmation dialog warns that the upstream may charge for this request. Neither check returns or logs the provider API key.
 
 
-## Unified chat and image model providers (1.1.8)
+## Unified chat and image model providers (1.1.9)
 
-Chat and image models now share the same provider records in **平台管理 → 模型供应商**. Each provider stores one Base URL and one API key. After discovering or manually adding models, set each model's interface type to **Chat**, **Image**, or **Chat + Image**. Existing models default to Chat for backward compatibility; select Image for image-only models, or Chat + Image when the upstream model supports both endpoints.
+Chat and image models share the same provider records in **平台管理 → 模型供应商**. Each provider stores one Base URL and one API key. In each provider's model list, administrators manually classify every enabled model as **Chat**, **Image**, or **Chat + Image**. Existing and newly discovered models default to Chat for compatibility; mark image-only models as Image, or choose Chat + Image only when the upstream model supports both endpoints.
 
-The administrator marks each model as **Chat**, **Image**, or **Chat + Image** in the provider's model list. No image model is selected on the provider-management page. The built-in image creator lists every enabled Image-capable model and lets the user switch models before each generation. Each request is routed to the selected model's owning provider and automatically uses that provider's Base URL, API key and timeout. Chat provider activation and the chat model selector only include models marked as Chat-capable.
+There is no default image-model selection or image-generation enable switch in provider management. The built-in image creator lists every enabled Image-capable model and lets users switch models before each generation. Each request is routed to the selected model's owning provider and automatically uses that provider's Base URL, API key and timeout. The selected model preference is remembered in the current browser. Chat provider activation and the chat model selector only include models marked as Chat-capable.
 
-The previous standalone image provider settings are migrated into the shared provider list on startup. The legacy table is retained for compatibility, but new image requests no longer read credentials from it.
+The previous standalone image provider settings are migrated into the shared provider list on startup. The legacy table is retained for compatibility, but new image requests resolve the selected model directly from the shared provider and model records.
 
 Authenticated API routes:
 

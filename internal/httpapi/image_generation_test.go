@@ -68,7 +68,7 @@ func TestImageGenerationRoutesAcceptPlatformAPIKeyAndUseSharedProvider(t *testin
 	router := NewRouter(&cfg, app)
 
 	for _, path := range []string{"/v1/images/generations", "/api/v1/images/generations"} {
-		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"prompt":"A test image"}`))
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"prompt":"A test image","model":"shared-image-model","provider_id":1}`))
 		request.Header.Set("X-API-Key", "platform-api-key")
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)

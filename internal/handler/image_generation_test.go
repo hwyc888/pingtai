@@ -60,6 +60,9 @@ func TestGenerateImageUsesSharedProviderAndPreservesOpenAIResponse(t *testing.T)
 		_ = json.Unmarshal(payload["model"], &modelID)
 		_ = json.Unmarshal(payload["prompt"], &prompt)
 		_ = json.Unmarshal(payload["size"], &size)
+		if _, exists := payload["provider_id"]; exists {
+			t.Error("platform-only provider_id field was forwarded upstream")
+		}
 		if modelID != "image-model-v2" || prompt != "A blue bird" || size != "1024x1024" {
 			t.Errorf("unexpected image request: model=%q prompt=%q size=%q", modelID, prompt, size)
 		}
@@ -70,7 +73,7 @@ func TestGenerateImageUsesSharedProviderAndPreservesOpenAIResponse(t *testing.T)
 
 	app := newImageGenerationTestHandler(t, upstream.URL+"/v1", "shared-secret", "image-model-v2", true)
 	request := httptest.NewRequest(http.MethodPost, "/images/generations",
-		strings.NewReader(`{"prompt":"A blue bird","size":"1024x1024","quality":"medium"}`))
+		strings.NewReader(`{"prompt":"A blue bird","model":"image-model-v2","provider_id":1,"size":"1024x1024","quality":"medium"}`))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	app.GenerateImage(response, request)
@@ -120,5 +123,75 @@ func TestImageGenerationStatusListsAllEnabledImageModelsWithoutSecrets(t *testin
 	}
 	if !strings.Contains(body, "image-model-v1") || !strings.Contains(body, "image-model-v2") || strings.Contains(body, "chat-model-v1") {
 		t.Fatalf("image model status did not return all and only image-capable models: %d %s", response.Code, body)
+	}
+}
+func TestGenerateImageUsesProviderSelectedByUserWhenModelIDsRepeat(t *testing.T) {
+	firstUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("request was routed to the wrong provider")
+		http.Error(w, "wrong provider", http.StatusBadGateway)
+	}))
+	defer firstUpstream.Close()
+	secondUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer second-provider-secret" {
+			t.Error("selected provider API key was not used")
+		}
+		var payload map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if string(payload["model"]) != `"shared-image-model"` {
+			t.Errorf("selected model was not forwarded: %s", payload["model"])
+		}
+		if _, exists := payload["provider_id"]; exists {
+			t.Error("provider_id was not stripped before upstream forwarding")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"b64_json":"c2Vjb25k"}]}`)
+	}))
+	defer secondUpstream.Close()
+
+	db, err := database.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	providers := repository.NewProviderRepository(db)
+	firstID, err := providers.Save(context.Background(), model.Provider{
+		Name: "first-provider", BaseURL: firstUpstream.URL + "/v1", APIKey: "first-secret", TimeoutSeconds: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondID, err := providers.Save(context.Background(), model.Provider{
+		Name: "second-provider", BaseURL: secondUpstream.URL + "/v1", APIKey: "second-provider-secret", TimeoutSeconds: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{firstID, secondID} {
+		if err := providers.UpdateModelWithCapabilities(context.Background(), id, "shared-image-model", nil, nil, true, false, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Defaults()
+	app := &Handler{Config: &cfg, DB: db}
+
+	ambiguous := httptest.NewRequest(http.MethodPost, "/images/generations",
+		strings.NewReader(`{"prompt":"A blue bird","model":"shared-image-model"}`))
+	ambiguousResponse := httptest.NewRecorder()
+	app.GenerateImage(ambiguousResponse, ambiguous)
+	if ambiguousResponse.Code != http.StatusBadRequest || !strings.Contains(ambiguousResponse.Body.String(), "image_model_ambiguous") {
+		t.Fatalf("duplicate model ID without provider_id was not rejected: %d %s", ambiguousResponse.Code, ambiguousResponse.Body.String())
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/images/generations",
+		strings.NewReader(`{"prompt":"A blue bird","model":"shared-image-model","provider_id":2}`))
+	response := httptest.NewRecorder()
+	app.GenerateImage(response, request)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "c2Vjb25k") {
+		t.Fatalf("selected provider was not used: %d %s", response.Code, response.Body.String())
 	}
 }

@@ -283,7 +283,7 @@ async function saveModels() {
   successMessage.value = ''
   try {
     await saveModelConfiguration()
-    successMessage.value = '模型启用状态、接口类型和聊天默认模型已保存；图片模型可在供应商列表上方单独选择。'
+    successMessage.value = '模型启用状态、接口类型和聊天默认模型已保存；用户可在图片创作页面切换已启用的图片模型。'
   } catch (error) {
     errorMessage.value = error?.message || '保存模型设置失败'
   } finally {
@@ -653,7 +653,7 @@ onMounted(load)
           <p v-if="!filteredModels.length" class="pm-empty-models">没有匹配的模型。</p>
         </div>
         <footer class="pm-model-footer">
-          <span>只有标记为「对话」的模型会出现在聊天选择器；图片模型需在上方设置默认模型。</span>
+          <span>只有标记为「对话」的模型会出现在聊天选择器；标记为「图片」的模型会出现在图片创作页面供用户切换。</span>
           <div>
             <button class="admin-secondary" type="button" :disabled="saving" @click="saveModels">保存模型设置</button>
             <button class="admin-secondary" type="button" :disabled="saving || !providerForm.default_model" @click="testModel">测试默认模型</button>
