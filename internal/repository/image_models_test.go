@@ -37,17 +37,17 @@ func TestImageModelRepositoryUsesSharedProviderAndOnlyImageCapableModels(t *test
 	if err != nil || len(options) != 1 || options[0].ModelID != "image-only" || options[0].ProviderID != providerID {
 		t.Fatalf("unexpected image model options: %#v %v", options, err)
 	}
-	if err := repo.Save(ctx, providerID, "chat-only", true); err == nil {
+	if err := repo.Save(ctx, providerID, "chat-only", true, 300); err == nil {
 		t.Fatal("chat-only model was accepted for image generation")
 	}
-	if err := repo.Save(ctx, providerID, "image-only", true); err != nil {
+	if err := repo.Save(ctx, providerID, "image-only", true, 300); err != nil {
 		t.Fatal(err)
 	}
 	active, err := repo.Active(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if active.ProviderID != providerID || active.BaseURL != "https://shared.example/v1" || active.APIKey != "one-shared-key" || active.ModelID != "image-only" {
+	if active.ProviderID != providerID || active.BaseURL != "https://shared.example/v1" || active.APIKey != "one-shared-key" || active.ModelID != "image-only" || active.TimeoutSeconds != 300 {
 		t.Fatalf("image model did not reuse provider credentials: %#v", active)
 	}
 }
@@ -76,7 +76,7 @@ func TestLegacyImageProviderSettingsMigrateIntoSharedProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if active.BaseURL != "https://legacy-image.example/v1" || active.APIKey != "legacy-key" || active.ModelID != "legacy-image-model" {
+	if active.BaseURL != "https://legacy-image.example/v1" || active.APIKey != "legacy-key" || active.ModelID != "legacy-image-model" || active.TimeoutSeconds != 240 {
 		t.Fatalf("legacy image provider was not migrated: %#v", active)
 	}
 	providers, err := NewProviderRepository(db).List(ctx)
