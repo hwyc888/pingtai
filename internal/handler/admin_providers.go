@@ -227,8 +227,13 @@ func (h *Handler) DiscoverProviderModels(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "保存模型列表失败")
 		return
 	}
+	savedModels, err := h.providerRepository().Models(r.Context(), id, false)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取已保存的模型分类失败")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
-		"models": providerModelResponses(models), "total": len(models),
+		"models": providerModelResponses(savedModels), "total": len(savedModels),
 	}})
 }
 

@@ -62,3 +62,6 @@ SELECT 1, p.id, old.model, old.enabled,
 FROM ai_image_provider old
 JOIN ai_provider p ON p.base_url = old.base_url AND p.api_key = old.api_key
 WHERE old.id = 1 AND old.model <> '';
+
+-- Prevent the legacy settings from re-enabling image generation if the new selection is later cleared.
+UPDATE ai_image_provider SET enabled = 0 WHERE id = 1;

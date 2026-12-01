@@ -79,6 +79,15 @@ func TestLegacyImageProviderSettingsMigrateIntoSharedProvider(t *testing.T) {
 	if active.BaseURL != "https://legacy-image.example/v1" || active.APIKey != "legacy-key" || active.ModelID != "legacy-image-model" || active.TimeoutSeconds != 240 {
 		t.Fatalf("legacy image provider was not migrated: %#v", active)
 	}
+	if err := NewImageModelRepository(db).Save(ctx, 0, "", false, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatalf("rerun migrations after clearing image selection: %v", err)
+	}
+	if _, err := NewImageModelRepository(db).Active(ctx); err != sql.ErrNoRows {
+		t.Fatalf("legacy migration unexpectedly re-enabled a cleared image selection: %v", err)
+	}
 	providers, err := NewProviderRepository(db).List(ctx)
 	if err != nil || len(providers) != 1 || providers[0].Name != "图片模型迁移-1" {
 		t.Fatalf("legacy provider was not moved to shared provider list: %#v %v", providers, err)
