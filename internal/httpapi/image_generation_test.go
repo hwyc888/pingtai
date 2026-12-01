@@ -31,6 +31,7 @@ func TestImageGenerationRoutesAcceptPlatformAPIKeyAndUseSharedProvider(t *testin
 			t.Error(err)
 		}
 		if string(payload["model"]) != `"shared-image-model"` {
+
 			t.Errorf("configured image model was not applied: %s", payload["model"])
 		}
 		w.Header().Set("Content-Type", "application/json")

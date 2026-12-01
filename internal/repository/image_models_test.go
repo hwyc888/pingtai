@@ -126,3 +126,44 @@ func TestImageModelSelectionMissingReturnsNoRows(t *testing.T) {
 		t.Fatalf("expected sql.ErrNoRows, got %v", err)
 	}
 }
+
+func TestGetByModelSelectsProviderAndHandlesDuplicateModelIDs(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	providers := NewProviderRepository(db)
+	firstID, err := providers.Save(ctx, model.Provider{
+		Name: "image-provider-one", BaseURL: "https://one.example/v1", APIKey: "one-secret", TimeoutSeconds: 111,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondID, err := providers.Save(ctx, model.Provider{
+		Name: "image-provider-two", BaseURL: "https://two.example/v1", APIKey: "two-secret", TimeoutSeconds: 222,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{firstID, secondID} {
+		if err := providers.UpdateModelWithCapabilities(ctx, id, "same-image-model", nil, nil, true, false, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewImageModelRepository(db)
+	if _, err := repo.GetByModel(ctx, 0, "same-image-model"); err != ErrAmbiguousImageModel {
+		t.Fatalf("expected ambiguous model error, got %v", err)
+	}
+	selected, err := repo.GetByModel(ctx, secondID, "same-image-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected.ProviderID != secondID || selected.APIKey != "two-secret" || selected.BaseURL != "https://two.example/v1" || selected.TimeoutSeconds != 222 {
+		t.Fatalf("model selection did not resolve its owning provider: %#v", selected)
+	}
+}

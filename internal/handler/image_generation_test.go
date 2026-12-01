@@ -98,7 +98,7 @@ func TestGenerateImageRejectsDisabledModelAndUnselectedModel(t *testing.T) {
 	}
 }
 
-func TestImageModelAdminSettingsListSharedImageModelsWithoutSecrets(t *testing.T) {
+func TestImageGenerationStatusListsAllEnabledImageModelsWithoutSecrets(t *testing.T) {
 	app := newImageGenerationTestHandler(t, "https://images.example/v1", "do-not-return-this-key", "image-model-v1", true)
 	providers := repository.NewProviderRepository(app.DB)
 	provider, err := providers.Get(context.Background(), 1)
@@ -108,14 +108,17 @@ func TestImageModelAdminSettingsListSharedImageModelsWithoutSecrets(t *testing.T
 	if err := providers.UpdateModelWithCapabilities(context.Background(), provider.ID, "chat-model-v1", nil, nil, true, true, false); err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodGet, "/admin/image-model", nil)
+	if err := providers.UpdateModelWithCapabilities(context.Background(), provider.ID, "image-model-v2", nil, nil, true, false, true); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/images/status", nil)
 	response := httptest.NewRecorder()
-	app.GetImageModel(response, request)
+	app.ImageGenerationStatus(response, request)
 	body := response.Body.String()
 	if response.Code != http.StatusOK || strings.Contains(body, "do-not-return-this-key") {
-		t.Fatalf("image model admin response leaked a provider secret: %d %s", response.Code, body)
+		t.Fatalf("image model status leaked a provider secret: %d %s", response.Code, body)
 	}
-	if !strings.Contains(body, "image-model-v1") || strings.Contains(body, "chat-model-v1") {
-		t.Fatalf("image model list did not filter by model capability: %d %s", response.Code, body)
+	if !strings.Contains(body, "image-model-v1") || !strings.Contains(body, "image-model-v2") || strings.Contains(body, "chat-model-v1") {
+		t.Fatalf("image model status did not return all and only image-capable models: %d %s", response.Code, body)
 	}
 }
