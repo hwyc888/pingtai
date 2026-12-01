@@ -306,6 +306,9 @@ async function saveModelConfiguration() {
   const enabled = providerModels.value.filter((item) => item.enabled)
   if (!enabled.length) throw new Error('至少启用一个模型。')
   const chatModels = enabled.filter((item) => item.supports_chat)
+  if (currentSavedProvider.value?.active && !chatModels.length) {
+    throw new Error('当前供应商正在为平台提供聊天服务，至少需要保留一个启用的对话模型。')
+  }
   if (!chatModels.some((item) => item.model_id === providerForm.value.default_model)) {
     providerForm.value.default_model = chatModels[0]?.model_id || ''
   }
@@ -330,7 +333,7 @@ async function saveModels() {
   successMessage.value = ''
   try {
     await saveModelConfiguration()
-    successMessage.value = '模型选择和默认模型已保存。若尚未启用此供应商，请点击“保存并启用此供应商”。'
+    successMessage.value = '模型启用状态、接口类型和聊天默认模型已保存；图片模型可在供应商列表上方单独选择。'
   } catch (error) {
     errorMessage.value = error?.message || '保存模型设置失败'
   } finally {
@@ -452,7 +455,7 @@ async function activateProvider() {
 async function activateFromList(provider) {
   if (!provider.default_model || !(provider.models || []).some((item) => item.enabled && item.supports_chat && item.model_id === provider.default_model)) {
     editProvider(provider)
-    errorMessage.value = '请先选择一个已启用的默认模型，再启用供应商。'
+    errorMessage.value = '请先选择一个已启用的对话模型作为默认模型，再启用供应商。'
     return
   }
   saving.value = true
