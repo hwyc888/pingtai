@@ -137,17 +137,17 @@ func (h *Handler) ActivateProvider(w http.ResponseWriter, r *http.Request) {
 		selectedDefault = item.DefaultModel
 	}
 	if selectedDefault == "" {
-		selectedDefault = models[0].ModelID
+		selectedDefault = chatModels[0].ModelID
 	}
 	defaultFound := false
-	for _, entry := range models {
+	for _, entry := range chatModels {
 		if entry.ModelID == selectedDefault {
 			defaultFound = true
 			break
 		}
 	}
 	if !defaultFound {
-		writeError(w, http.StatusBadRequest, "默认模型必须是已启用的模型")
+		writeError(w, http.StatusBadRequest, "聊天默认模型必须是已启用的对话模型")
 		return
 	}
 	if item.DefaultModel != selectedDefault {
@@ -240,7 +240,7 @@ func parseProviderModels(body []byte, providerID int64) ([]model.ProviderModel, 
 		}
 		seen[id] = true
 		items = append(items, model.ProviderModel{
-			ProviderID: providerID, ModelID: id, Enabled: true,
+			ProviderID: providerID, ModelID: id, Enabled: true, SupportsChat: true,
 			ContextLength: firstInt64(raw, "context_length", "context_window", "max_model_len", "max_input_tokens", "context_length_tokens"),
 			MaxOutputTokens: firstInt64(raw, "max_output_tokens", "max_completion_tokens", "max_tokens"),
 		})
@@ -276,6 +276,8 @@ func providerModelResponses(items []model.ProviderModel) []map[string]any {
 			"context_length": item.ContextLength,
 			"max_output_tokens": item.MaxOutputTokens,
 			"enabled": item.Enabled,
+			"supports_chat": item.SupportsChat,
+			"supports_image": item.SupportsImage,
 		})
 	}
 	return result
@@ -299,7 +301,18 @@ func (h *Handler) UpdateProviderModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "供应商 ID 或模型 ID 无效")
 		return
 	}
-	if err := h.providerRepository().UpdateModel(r.Context(), providerID, modelID, contextLength, maxOutput, enabled); err != nil {
+	supportsChat, supportsImage := true, false
+	if value, exists := payload["supports_chat"]; exists {
+		supportsChat = value == true
+	}
+	if value, exists := payload["supports_image"]; exists {
+		supportsImage = value == true
+	}
+	if !supportsChat && !supportsImage {
+		writeError(w, http.StatusBadRequest, "模型至少需要选择一种接口类型")
+		return
+	}
+	if err := h.providerRepository().UpdateModelWithCapabilities(r.Context(), providerID, modelID, contextLength, maxOutput, enabled, supportsChat, supportsImage); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
