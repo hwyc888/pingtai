@@ -91,13 +91,13 @@ func (h *Handler) TestProviderModel(w http.ResponseWriter, r *http.Request) {
 	}
 	enabled := false
 	for _, entry := range models {
-		if entry.ModelID == modelID {
+		if entry.ModelID == modelID && entry.SupportsChat {
 			enabled = true
 			break
 		}
 	}
 	if !enabled {
-		writeError(w, http.StatusBadRequest, "请选择一个已启用的模型")
+		writeError(w, http.StatusBadRequest, "请选择一个已启用的对话模型")
 		return
 	}
 
