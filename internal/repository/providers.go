@@ -81,8 +81,18 @@ func (r *ProviderRepository) Save(ctx context.Context, item model.Provider) (int
 }
 
 func (r *ProviderRepository) Delete(ctx context.Context, id int64) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM ai_provider WHERE id=?", id)
-	return err
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM ai_provider_model_capability WHERE provider_id=?", id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM ai_provider WHERE id=?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *ProviderRepository) Activate(ctx context.Context, id int64) error {
@@ -110,7 +120,16 @@ func (r *ProviderRepository) Active(ctx context.Context) (model.Provider, []mode
 		return model.Provider{}, nil, err
 	}
 	models, err := r.Models(ctx, item.ID, true)
-	return item, models, err
+	if err != nil {
+		return model.Provider{}, nil, err
+	}
+	chatModels := make([]model.ProviderModel, 0, len(models))
+	for _, entry := range models {
+		if entry.SupportsChat {
+			chatModels = append(chatModels, entry)
+		}
+	}
+	return item, chatModels, nil
 }
 
 func (r *ProviderRepository) ReplaceModels(ctx context.Context, providerID int64, models []model.ProviderModel) error {
@@ -147,11 +166,18 @@ func (r *ProviderRepository) ReplaceModels(ctx context.Context, providerID int64
 }
 
 func (r *ProviderRepository) Models(ctx context.Context, providerID int64, enabledOnly bool) ([]model.ProviderModel, error) {
-	query := "SELECT id,provider_id,model_id,context_length,max_output_tokens,enabled,discovered_at FROM ai_provider_model WHERE provider_id=?"
+	query := `
+		SELECT pm.id,pm.provider_id,pm.model_id,pm.context_length,pm.max_output_tokens,pm.enabled,pm.discovered_at,
+			COALESCE(cap.supports_chat,1),COALESCE(cap.supports_image,0)
+		FROM ai_provider_model pm
+		LEFT JOIN ai_provider_model_capability cap
+			ON cap.provider_id=pm.provider_id AND cap.model_id=pm.model_id
+		WHERE pm.provider_id=?
+	`
 	if enabledOnly {
-		query += " AND enabled=1"
+		query += " AND pm.enabled=1"
 	}
-	query += " ORDER BY model_id"
+	query += " ORDER BY pm.model_id"
 	rows, err := r.db.QueryContext(ctx, query, providerID)
 	if err != nil {
 		return nil, err
@@ -161,9 +187,9 @@ func (r *ProviderRepository) Models(ctx context.Context, providerID int64, enabl
 	for rows.Next() {
 		var item model.ProviderModel
 		var contextLength, maxOutput sql.NullInt64
-		var enabled int
+		var enabled, supportsChat, supportsImage int
 		var discovered sql.NullTime
-		if err := rows.Scan(&item.ID, &item.ProviderID, &item.ModelID, &contextLength, &maxOutput, &enabled, &discovered); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProviderID, &item.ModelID, &contextLength, &maxOutput, &enabled, &discovered, &supportsChat, &supportsImage); err != nil {
 			return nil, err
 		}
 		if contextLength.Valid {
@@ -178,12 +204,18 @@ func (r *ProviderRepository) Models(ctx context.Context, providerID int64, enabl
 			item.DiscoveredAt = &discovered.Time
 		}
 		item.Enabled = enabled == 1
+		item.SupportsChat = supportsChat == 1
+		item.SupportsImage = supportsImage == 1
 		items = append(items, item)
 	}
 	return items, rows.Err()
 }
 
 func (r *ProviderRepository) UpdateModel(ctx context.Context, providerID int64, modelID string, contextLength, maxOutput *int64, enabled bool) error {
+	return r.UpdateModelWithCapabilities(ctx, providerID, modelID, contextLength, maxOutput, enabled, true, false)
+}
+
+func (r *ProviderRepository) UpdateModelWithCapabilities(ctx context.Context, providerID int64, modelID string, contextLength, maxOutput *int64, enabled, supportsChat, supportsImage bool) error {
 	var contextValue, outputValue any
 	if contextLength != nil {
 		contextValue = *contextLength
@@ -191,11 +223,23 @@ func (r *ProviderRepository) UpdateModel(ctx context.Context, providerID int64, 
 	if maxOutput != nil {
 		outputValue = *maxOutput
 	}
-	enabledValue := 0
+	enabledValue, chatValue, imageValue := 0, 0, 0
 	if enabled {
 		enabledValue = 1
 	}
-	_, err := r.db.ExecContext(ctx, `
+	if supportsChat {
+		chatValue = 1
+	}
+	if supportsImage {
+		imageValue = 1
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO ai_provider_model (provider_id,model_id,context_length,max_output_tokens,enabled,discovered_at)
 		VALUES (?,?,?,?,?,?)
 		ON CONFLICT(provider_id,model_id) DO UPDATE SET
@@ -203,6 +247,18 @@ func (r *ProviderRepository) UpdateModel(ctx context.Context, providerID int64, 
 			max_output_tokens=excluded.max_output_tokens,
 			enabled=excluded.enabled,
 			discovered_at=excluded.discovered_at
-	`, providerID, modelID, contextValue, outputValue, enabledValue, time.Now())
-	return err
+	`, providerID, modelID, contextValue, outputValue, enabledValue, now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO ai_provider_model_capability (provider_id,model_id,supports_chat,supports_image,updated_at)
+		VALUES (?,?,?,?,?)
+		ON CONFLICT(provider_id,model_id) DO UPDATE SET
+			supports_chat=excluded.supports_chat,
+			supports_image=excluded.supports_image,
+			updated_at=excluded.updated_at
+	`, providerID, modelID, chatValue, imageValue, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
