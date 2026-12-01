@@ -36,7 +36,7 @@ func newImageGenerationTestHandler(t *testing.T, upstreamURL, apiKey, modelID st
 		if err := providers.UpdateModelWithCapabilities(context.Background(), id, modelID, nil, nil, true, false, true); err != nil {
 			t.Fatal(err)
 		}
-		if err := repository.NewImageModelRepository(db).Save(context.Background(), id, modelID, enabled); err != nil {
+		if err := repository.NewImageModelRepository(db).Save(context.Background(), id, modelID, enabled, 300); err != nil {
 			t.Fatal(err)
 		}
 	}

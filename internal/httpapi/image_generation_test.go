@@ -56,7 +56,7 @@ func TestImageGenerationRoutesAcceptPlatformAPIKeyAndUseSharedProvider(t *testin
 	if err := providers.UpdateModelWithCapabilities(context.Background(), providerID, "shared-image-model", nil, nil, true, false, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := repository.NewImageModelRepository(db).Save(context.Background(), providerID, "shared-image-model", true); err != nil {
+	if err := repository.NewImageModelRepository(db).Save(context.Background(), providerID, "shared-image-model", true, 300); err != nil {
 		t.Fatal(err)
 	}
 
