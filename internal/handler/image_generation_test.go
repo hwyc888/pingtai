@@ -15,7 +15,7 @@ import (
 	"pingtai/internal/repository"
 )
 
-func newImageGenerationTestHandler(t *testing.T, provider model.ImageProvider) *Handler {
+func newImageGenerationTestHandler(t *testing.T, upstreamURL, apiKey, modelID string, enabled bool) *Handler {
 	t.Helper()
 	db, err := database.Open(context.Background(), ":memory:")
 	if err != nil {
@@ -25,8 +25,18 @@ func newImageGenerationTestHandler(t *testing.T, provider model.ImageProvider) *
 	if err := database.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
-	if provider.BaseURL != "" || provider.Model != "" || provider.Enabled {
-		if err := repository.NewImageProviderRepository(db).Save(context.Background(), provider); err != nil {
+	if upstreamURL != "" && modelID != "" {
+		providers := repository.NewProviderRepository(db)
+		id, err := providers.Save(context.Background(), model.Provider{
+			Name: "shared-image-and-chat-provider", BaseURL: upstreamURL, APIKey: apiKey, TimeoutSeconds: 10,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := providers.UpdateModelWithCapabilities(context.Background(), id, modelID, nil, nil, true, false, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.NewImageModelRepository(db).Save(context.Background(), id, modelID, enabled); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -34,13 +44,13 @@ func newImageGenerationTestHandler(t *testing.T, provider model.ImageProvider) *
 	return &Handler{Config: &cfg, DB: db}
 }
 
-func TestGenerateImageUsesIndependentImageProviderAndPreservesOpenAIResponse(t *testing.T) {
+func TestGenerateImageUsesSharedProviderAndPreservesOpenAIResponse(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/images/generations" {
 			t.Errorf("unexpected upstream path: %s", r.URL.Path)
 		}
-		if r.Header.Get("Authorization") != "Bearer image-secret" {
-			t.Error("image provider API key was not forwarded")
+		if r.Header.Get("Authorization") != "Bearer shared-secret" {
+			t.Error("shared provider API key was not forwarded")
 		}
 		var payload map[string]json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -58,10 +68,7 @@ func TestGenerateImageUsesIndependentImageProviderAndPreservesOpenAIResponse(t *
 	}))
 	defer upstream.Close()
 
-	app := newImageGenerationTestHandler(t, model.ImageProvider{
-		BaseURL: upstream.URL + "/v1", APIKey: "image-secret", Model: "image-model-v2",
-		Enabled: true, TimeoutSeconds: 10,
-	})
+	app := newImageGenerationTestHandler(t, upstream.URL+"/v1", "shared-secret", "image-model-v2", true)
 	request := httptest.NewRequest(http.MethodPost, "/images/generations",
 		strings.NewReader(`{"prompt":"A blue bird","size":"1024x1024","quality":"medium"}`))
 	request.Header.Set("Content-Type", "application/json")
@@ -72,52 +79,43 @@ func TestGenerateImageUsesIndependentImageProviderAndPreservesOpenAIResponse(t *
 	}
 }
 
-func TestGenerateImageRejectsDisabledProviderAndUnconfiguredModel(t *testing.T) {
-	app := newImageGenerationTestHandler(t, model.ImageProvider{})
+func TestGenerateImageRejectsDisabledModelAndUnselectedModel(t *testing.T) {
+	app := newImageGenerationTestHandler(t, "", "", "", false)
 	request := httptest.NewRequest(http.MethodPost, "/images/generations", strings.NewReader(`{"prompt":"hello"}`))
 	response := httptest.NewRecorder()
 	app.GenerateImage(response, request)
 	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("disabled image provider returned %d: %s", response.Code, response.Body.String())
+		t.Fatalf("unconfigured image model returned %d: %s", response.Code, response.Body.String())
 	}
 
-	app = newImageGenerationTestHandler(t, model.ImageProvider{
-		BaseURL: "https://images.example/v1", Model: "configured-image-model", Enabled: true,
-	})
+	app = newImageGenerationTestHandler(t, "https://images.example/v1", "secret", "configured-image-model", true)
 	request = httptest.NewRequest(http.MethodPost, "/images/generations",
 		strings.NewReader(`{"prompt":"hello","model":"another-model"}`))
 	response = httptest.NewRecorder()
 	app.GenerateImage(response, request)
 	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "image_model_not_allowed") {
-		t.Fatalf("unconfigured image model was not rejected: %d %s", response.Code, response.Body.String())
+		t.Fatalf("unselected image model was not rejected: %d %s", response.Code, response.Body.String())
 	}
 }
 
-func TestImageProviderAdminSettingsNeverReturnSecretAndPreserveBlankKey(t *testing.T) {
-	app := newImageGenerationTestHandler(t, model.ImageProvider{
-		BaseURL: "https://images.example/v1", APIKey: "keep-this-secret",
-		Model: "image-model-v1", Enabled: true, TimeoutSeconds: 300,
-	})
-	request := httptest.NewRequest(http.MethodGet, "/admin/image-provider", nil)
-	response := httptest.NewRecorder()
-	app.GetImageProvider(response, request)
-	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "keep-this-secret") || !strings.Contains(response.Body.String(), `"has_api_key":true`) {
-		t.Fatalf("image provider response leaked or hid key status: %d %s", response.Code, response.Body.String())
-	}
-
-	request = httptest.NewRequest(http.MethodPost, "/admin/image-provider/save",
-		strings.NewReader(`{"base_url":"https://images.example/v1","model":"image-model-v2","enabled":true,"timeout_seconds":300,"api_key":""}`))
-	request.Header.Set("Content-Type", "application/json")
-	response = httptest.NewRecorder()
-	app.SaveImageProvider(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("save image provider failed: %d %s", response.Code, response.Body.String())
-	}
-	saved, err := app.imageProviderRepository().Get(context.Background())
+func TestImageModelAdminSettingsListSharedImageModelsWithoutSecrets(t *testing.T) {
+	app := newImageGenerationTestHandler(t, "https://images.example/v1", "do-not-return-this-key", "image-model-v1", true)
+	providers := repository.NewProviderRepository(app.DB)
+	provider, err := providers.Get(context.Background(), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.APIKey != "keep-this-secret" || saved.Model != "image-model-v2" {
-		t.Fatalf("blank key did not preserve saved secret: %#v", saved)
+	if err := providers.UpdateModelWithCapabilities(context.Background(), provider.ID, "chat-model-v1", nil, nil, true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/admin/image-model", nil)
+	response := httptest.NewRecorder()
+	app.GetImageModel(response, request)
+	body := response.Body.String()
+	if response.Code != http.StatusOK || strings.Contains(body, "do-not-return-this-key") {
+		t.Fatalf("image model admin response leaked a provider secret: %d %s", response.Code, body)
+	}
+	if !strings.Contains(body, "image-model-v1") || strings.Contains(body, "chat-model-v1") {
+		t.Fatalf("image model list did not filter by model capability: %d %s", response.Code, body)
 	}
 }

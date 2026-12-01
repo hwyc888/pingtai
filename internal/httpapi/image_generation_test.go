@@ -18,19 +18,19 @@ import (
 	authservice "pingtai/internal/service/auth"
 )
 
-func TestImageGenerationRoutesAcceptPlatformAPIKey(t *testing.T) {
+func TestImageGenerationRoutesAcceptPlatformAPIKeyAndUseSharedProvider(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/images/generations" {
 			t.Errorf("unexpected upstream path: %s", r.URL.Path)
 		}
-		if r.Header.Get("Authorization") != "Bearer image-upstream-key" {
-			t.Error("platform API key was forwarded instead of the image provider key")
+		if r.Header.Get("Authorization") != "Bearer shared-upstream-key" {
+			t.Error("shared provider API key was not forwarded")
 		}
 		var payload map[string]json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Error(err)
 		}
-		if string(payload["model"]) != `"test-image-model"` {
+		if string(payload["model"]) != `"shared-image-model"` {
 			t.Errorf("configured image model was not applied: %s", payload["model"])
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -46,10 +46,17 @@ func TestImageGenerationRoutesAcceptPlatformAPIKey(t *testing.T) {
 	if err := database.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
-	if err := repository.NewImageProviderRepository(db).Save(context.Background(), model.ImageProvider{
-		BaseURL: upstream.URL + "/v1", APIKey: "image-upstream-key", Model: "test-image-model",
-		Enabled: true, TimeoutSeconds: 10,
-	}); err != nil {
+	providers := repository.NewProviderRepository(db)
+	providerID, err := providers.Save(context.Background(), model.Provider{
+		Name: "shared-provider", BaseURL: upstream.URL + "/v1", APIKey: "shared-upstream-key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := providers.UpdateModelWithCapabilities(context.Background(), providerID, "shared-image-model", nil, nil, true, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.NewImageModelRepository(db).Save(context.Background(), providerID, "shared-image-model", true); err != nil {
 		t.Fatal(err)
 	}
 
