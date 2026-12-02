@@ -32,7 +32,7 @@ onMounted(load)
   <main class="admin-page" :class="{ 'knowledge-admin-page': activeTab === 'knowledge' }">
     <header class="admin-header">
       <div>
-        <div class="admin-brand-line"><BrandMark class="admin-brand-mark" /><p class="admin-eyebrow">漳小城AI问答平台 · 管理中心</p></div>
+        <div class="admin-brand-line"><BrandMark class="admin-brand-mark" /><p class="admin-eyebrow">漳小橙AI问答平台 · 管理中心</p></div>
         <h1>平台管理</h1>
         <p class="admin-subtitle">统一管理聊天模型、图片模型、知识库、资料文件和平台登录方式。</p>
       </div>
