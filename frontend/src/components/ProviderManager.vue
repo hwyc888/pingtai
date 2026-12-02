@@ -87,11 +87,30 @@ async function loadProviders() {
 function normalizeModel(item) {
   const supportsChat = item.supports_chat !== false
   const supportsImage = Boolean(item.supports_image)
+  const source = item.capability_source || 'fallback'
   return {
     ...item,
     supports_chat: supportsChat,
     supports_image: supportsImage,
-    interface_type: supportsChat && supportsImage ? 'both' : (supportsImage ? 'image' : 'chat'),
+    capability_source: source,
+    interface_type: supportsChat && supportsImage ? 'both' : (supportsImage ? 'image' : (supportsChat ? 'chat' : 'unknown')),
+  }
+}
+
+function setModelInterfaceType(item) {
+  item.supports_chat = item.interface_type === 'chat' || item.interface_type === 'both'
+  item.supports_image = item.interface_type === 'image' || item.interface_type === 'both'
+  item.capability_source = 'manual'
+}
+
+function capabilitySourceLabel(source) {
+  switch (source) {
+    case 'provider_catalog': return '自动识别 · 供应商目录'
+    case 'metadata': return '自动识别 · 接口元数据'
+    case 'heuristic': return '自动识别 · 模型规则'
+    case 'legacy': return '旧版默认分类'
+    case 'fallback': return '默认按对话'
+    default: return '手动设置'
   }
 }
 
@@ -273,6 +292,7 @@ async function saveModelConfiguration() {
       supports_chat: Boolean(item.supports_chat),
       supports_image: Boolean(item.supports_image),
     })
+    item.capability_source = 'manual'
   }
   await loadProviders()
 }
@@ -283,7 +303,7 @@ async function saveModels() {
   successMessage.value = ''
   try {
     await saveModelConfiguration()
-    successMessage.value = '模型启用状态、接口类型和聊天默认模型已保存；用户可在图片创作页面切换已启用的图片模型。'
+    successMessage.value = '模型设置已保存。系统会根据供应商目录和模型元数据自动识别接口类型，也可以随时手动修正。'
   } catch (error) {
     errorMessage.value = error?.message || '保存模型设置失败'
   } finally {
@@ -329,6 +349,7 @@ async function addManualModel() {
       enabled: true,
       supports_chat: true,
       supports_image: false,
+      capability_source: 'manual',
     }))
     if (!providerForm.value.default_model) providerForm.value.default_model = modelID
     manualModelId.value = ''
@@ -634,6 +655,7 @@ onMounted(load)
             <label class="pm-model-toggle">
               <input v-model="model.enabled" type="checkbox" @change="onModelToggle(model)" />
               <span class="pm-model-name">{{ model.model_id }}</span>
+              <small class="pm-model-source" :class="{ 'is-manual': model.capability_source === 'manual', 'is-fallback': model.capability_source === 'fallback' || model.capability_source === 'legacy' }" :title="capabilitySourceLabel(model.capability_source)">{{ capabilitySourceLabel(model.capability_source) }}</small>
             </label>
             <label class="pm-model-type">
               <span>接口类型</span>
@@ -641,6 +663,7 @@ onMounted(load)
                 <option value="chat">对话模型</option>
                 <option value="image">图片模型</option>
                 <option value="both">对话 + 图片</option>
+                <option value="unknown">待确认</option>
               </select>
             </label>
             <input v-model.number="model.context_length" class="pm-metadata-input" type="number" min="1" placeholder="上下文" title="上下文长度（可选）" />
@@ -653,7 +676,7 @@ onMounted(load)
           <p v-if="!filteredModels.length" class="pm-empty-models">没有匹配的模型。</p>
         </div>
         <footer class="pm-model-footer">
-          <span>只有标记为「对话」的模型会出现在聊天选择器；标记为「图片」的模型会出现在图片创作页面供用户切换。</span>
+          <span>模型类型会优先从供应商目录和接口元数据自动识别；没有明确资料时会保留默认推断或待确认状态，管理员仍可手动修正。</span>
           <div>
             <button class="admin-secondary" type="button" :disabled="saving" @click="saveModels">保存模型设置</button>
             <button class="admin-secondary" type="button" :disabled="saving || !providerForm.default_model" @click="testModel">测试默认模型</button>

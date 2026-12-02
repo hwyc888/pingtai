@@ -42,6 +42,7 @@ func providerResponse(item model.Provider, models []model.ProviderModel) map[str
 			"enabled": entry.Enabled,
 			"supports_chat": entry.SupportsChat,
 			"supports_image": entry.SupportsImage,
+			"capability_source": entry.CapabilitySource,
 		})
 	}
 	return map[string]any{
