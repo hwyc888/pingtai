@@ -188,3 +188,53 @@ func TestClientModelsWithQueryAndImageModelsUseExpectedRoutes(t *testing.T) {
 	}
 	defer images.Body.Close()
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestClientGenerateImageUsesOpenRouterImagesEndpoint(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.OpenAIBaseURL = "https://openrouter.ai/api/v1"
+	cfg.OpenAIAPIKey = "openrouter-secret"
+	var requestPath string
+	var requestBody map[string]json.RawMessage
+	client := &Client{
+		cfg: cfg,
+		client: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			requestPath = request.URL.Path
+			if request.Header.Get("Authorization") != "Bearer openrouter-secret" {
+				t.Error("OpenRouter API key was not forwarded")
+			}
+			body, err := io.ReadAll(request.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(body, &requestBody); err != nil {
+				t.Fatal(err)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header: http.Header{"Content-Type": []string{"application/json"}},
+				Body: io.NopCloser(strings.NewReader(`{"data":[{"b64_json":"aGVsbG8="}]}`)),
+				Request: request,
+			}, nil
+		})},
+	}
+	response, err := client.GenerateImage(context.Background(), []byte(`{"model":"seedream-4.5","prompt":"A red panda","size":"auto","quality":"high"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if requestPath != "/api/v1/images" {
+		t.Fatalf("OpenRouter image request used the wrong endpoint: %s", requestPath)
+	}
+	if _, exists := requestBody["size"]; exists {
+		t.Fatalf("unsupported auto size should be omitted for OpenRouter: %s", requestBody["size"])
+	}
+	if string(requestBody["model"]) != `"seedream-4.5"` || string(requestBody["quality"]) != `"high"` {
+		t.Fatalf("image request fields changed unexpectedly: %#v", requestBody)
+	}
+}
