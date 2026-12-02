@@ -78,16 +78,61 @@ func (c *Client) Models(ctx context.Context) (*http.Response, error) {
 	return c.request(ctx, http.MethodGet, "models", nil)
 }
 
+func (c *Client) ModelsWithQuery(ctx context.Context, query url.Values) (*http.Response, error) {
+	return c.requestWithQuery(ctx, http.MethodGet, "models", nil, query)
+}
+
+func (c *Client) ImageModels(ctx context.Context) (*http.Response, error) {
+	return c.request(ctx, http.MethodGet, "images/models", nil)
+}
+
 // GenerateImage forwards an OpenAI-compatible Images API request without
 // applying chat-completions normalization to the image-specific payload.
 func (c *Client) GenerateImage(ctx context.Context, body []byte) (*http.Response, error) {
-	return c.request(ctx, http.MethodPost, "images/generations", body)
+	resource := "images/generations"
+	if isOpenRouterBaseURL(c.cfg.OpenAIBaseURL) {
+		resource = "images"
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal(body, &payload); err == nil && payload != nil {
+			var size string
+			if json.Unmarshal(payload["size"], &size) == nil && strings.EqualFold(strings.TrimSpace(size), "auto") {
+				delete(payload, "size")
+				body, _ = json.Marshal(payload)
+			}
+		}
+	}
+	return c.request(ctx, http.MethodPost, resource, body)
+}
+
+func isOpenRouterBaseURL(baseURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == "openrouter.ai" || strings.HasSuffix(host, ".openrouter.ai")
 }
 
 func (c *Client) request(ctx context.Context, method, resource string, body []byte) (*http.Response, error) {
+	return c.requestWithQuery(ctx, method, resource, body, nil)
+}
+
+func (c *Client) requestWithQuery(ctx context.Context, method, resource string, body []byte, query url.Values) (*http.Response, error) {
 	endpoint, err := Endpoint(c.cfg.OpenAIBaseURL, resource)
 	if err != nil {
 		return nil, err
+	}
+	if len(query) > 0 {
+		parsed, err := url.Parse(endpoint)
+		if err != nil {
+			return nil, err
+		}
+		values := parsed.Query()
+		for key, entries := range query {
+			values[key] = entries
+		}
+		parsed.RawQuery = values.Encode()
+		endpoint = parsed.String()
 	}
 	request, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
