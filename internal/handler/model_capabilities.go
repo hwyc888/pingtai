@@ -161,6 +161,7 @@ func parseProviderModels(body []byte, providerID int64) ([]model.ProviderModel, 
 
 func inferModelCapabilities(raw map[string]json.RawMessage, modelID string) (bool, bool, string) {
 	var supportsChat, supportsImage, explicit bool
+	var nonChatTask, imageTask, chatEndpoint bool
 	applyValue := func(value string) {
 		value = strings.ToLower(strings.TrimSpace(value))
 		switch {
@@ -169,9 +170,13 @@ func inferModelCapabilities(raw map[string]json.RawMessage, modelID string) (boo
 		case value == "image", value == "text-to-image", value == "image-to-image",
 			value == "image-generation", value == "image_generation", value == "text_to_image":
 			supportsImage, explicit = true, true
+			if strings.Contains(value, "to-image") || strings.Contains(value, "image-generation") || value == "image_generation" || value == "text_to_image" {
+				imageTask = true
+			}
 		case value == "embedding", value == "embeddings", value == "rerank", value == "reranker",
 			value == "audio", value == "video", value == "text-to-video":
 			explicit = true
+			nonChatTask = true
 		}
 	}
 	for _, key := range []string{"type", "sub_type", "task", "task_type", "model_type", "modality"} {
@@ -200,7 +205,7 @@ func inferModelCapabilities(raw map[string]json.RawMessage, modelID string) (boo
 		for _, endpoint := range rawStrings(raw[key]) {
 			lower := strings.ToLower(endpoint)
 			if strings.Contains(lower, "chat/completions") {
-				supportsChat, explicit = true, true
+				supportsChat, explicit, chatEndpoint = true, true, true
 			}
 			if strings.Contains(lower, "images/generations") || strings.Contains(lower, "/api/v1/images") {
 				supportsImage, explicit = true, true
@@ -221,6 +226,12 @@ func inferModelCapabilities(raw map[string]json.RawMessage, modelID string) (boo
 				*target = *target || enabled
 			}
 		}
+	}
+	if nonChatTask && !chatEndpoint {
+		supportsChat = false
+	}
+	if imageTask && !chatEndpoint {
+		supportsChat = false
 	}
 	if explicit {
 		return supportsChat, supportsImage, "metadata"
