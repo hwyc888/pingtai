@@ -1,4 +1,18 @@
-# 漳小城AI问答平台 · Go edition
+# 漳小橙AI问答平台 · Go edition
+
+## 1.2.0 品牌与模型能力自动识别
+
+The displayed product name is **漳小橙 AI 问答平台**. The internal executable, systemd service name, SQLite database path and `PINGTAI_*` environment-variable prefix intentionally remain unchanged so existing installations and upgrade scripts continue to work.
+
+Model discovery now combines explicit metadata with provider-specific model catalogs:
+
+- **SiliconFlow**: queries `/models?sub_type=chat` and `/models?type=image` to classify chat and image-generation models.
+- **OpenRouter**: queries `/models?output_modalities=all` and the dedicated `/images/models` catalog. Endpoint metadata distinguishes the Chat Completions route from the dedicated Images API.
+- **Other OpenAI-compatible providers**: reads available task, type, output-modality, capability and endpoint metadata. When only model IDs are exposed, known image-model families use conservative name rules; remaining IDs keep a clearly labelled chat-compatible fallback.
+
+The provider model list displays the detection source. Explicit administrator changes are saved as manual overrides and preserved when models are rediscovered. Embedding/reranking and other non-chat/non-image tasks are marked **待确认** rather than being incorrectly offered for chat or image generation.
+
+OpenRouter image models use its documented `POST /api/v1/images` route. Other OpenAI Images-compatible providers continue to use `POST /images/generations`.
 
 ## Release package
 
