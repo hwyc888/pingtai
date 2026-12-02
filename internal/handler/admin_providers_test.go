@@ -1,8 +1,8 @@
 package handler
 
 import (
-	"io"
-	"strings"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"pingtai/internal/model"
@@ -68,7 +68,16 @@ func TestOpenRouterDiscoveryUsesEndpointAndImageCatalogMetadata(t *testing.T) {
 		{"id":"image-via-api","architecture":{"output_modalities":["image"]},"endpoints":["/api/v1/images"]},
 		{"id":"image-via-chat","architecture":{"output_modalities":["image"]},"endpoints":["/api/v1/chat/completions"]}
 	]}`)
-	models, err := readOpenRouterModelResponse(io.NopCloser(strings.NewReader(string(body))), 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}))
+	defer server.Close()
+	response, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, err := readOpenRouterModelResponse(response, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
