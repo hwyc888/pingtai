@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"testing"
 
@@ -151,4 +152,39 @@ func TestClientGenerateImageUsesImagesGenerationsEndpoint(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("unexpected image response status: %d", response.StatusCode)
 	}
+}
+
+func TestClientModelsWithQueryAndImageModelsUseExpectedRoutes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			t.Errorf("expected GET, got %s", request.Method)
+		}
+		if request.URL.Path == "/v1/models" {
+			if request.URL.Query().Get("output_modalities") != "all" {
+				t.Errorf("missing model query: %s", request.URL.RawQuery)
+			}
+		} else if request.URL.Path == "/v1/images/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":[{"id":"image-model"}]}`)
+			return
+		} else {
+			t.Errorf("unexpected model route: %s", request.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"id":"chat-model"}]}`)
+	}))
+	defer server.Close()
+	cfg := config.Defaults()
+	cfg.OpenAIBaseURL = server.URL + "/v1"
+	client := NewClient(cfg)
+	models, err := client.ModelsWithQuery(context.Background(), url.Values{"output_modalities": []string{"all"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models.Body.Close()
+	images, err := client.ImageModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer images.Body.Close()
 }
