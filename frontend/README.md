@@ -1,4 +1,4 @@
-# Pingtai frontend
+# 漳小橙 AI 问答平台前端
 
 This directory contains the editable Vue 3 application source. The current application has two routes:
 

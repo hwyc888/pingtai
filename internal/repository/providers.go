@@ -86,6 +86,9 @@ func (r *ProviderRepository) Delete(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM ai_provider_model_capability_source WHERE provider_id=?", id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM ai_provider_model_capability WHERE provider_id=?", id); err != nil {
 		return err
 	}
@@ -143,7 +146,8 @@ func (r *ProviderRepository) ReplaceModels(ctx context.Context, providerID int64
 	}
 	now := time.Now()
 	for _, item := range models {
-		if strings.TrimSpace(item.ModelID) == "" {
+		modelID := strings.TrimSpace(item.ModelID)
+		if modelID == "" {
 			continue
 		}
 		var contextLength, maxOutput any
@@ -158,7 +162,58 @@ func (r *ProviderRepository) ReplaceModels(ctx context.Context, providerID int64
 			enabled = 1
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO ai_provider_model (provider_id,model_id,context_length,max_output_tokens,enabled,discovered_at) VALUES (?,?,?,?,?,?)",
-			providerID, item.ModelID, contextLength, maxOutput, enabled, now); err != nil {
+			providerID, modelID, contextLength, maxOutput, enabled, now); err != nil {
+			return err
+		}
+
+		var existingSource string
+		sourceErr := tx.QueryRowContext(ctx, `
+			SELECT capability_source FROM ai_provider_model_capability_source
+			WHERE provider_id=? AND model_id=?
+		`, providerID, modelID).Scan(&existingSource)
+		if sourceErr == nil && existingSource == "manual" {
+			// An administrator's explicit classification always wins over discovery.
+			continue
+		}
+		if sourceErr != nil && sourceErr != sql.ErrNoRows {
+			return sourceErr
+		}
+		source := strings.TrimSpace(item.CapabilitySource)
+		if source == "" {
+			source = "fallback"
+		}
+		chatValue, imageValue := 0, 0
+		supportsChat := item.SupportsChat
+		// Preserve the historical ReplaceModels behavior for callers that do
+		// not yet provide capability metadata: an unclassified model defaults
+		// to chat. Explicit metadata/heuristic "unknown" classifications remain
+		// false/false because they always carry a non-empty source.
+		if strings.TrimSpace(item.CapabilitySource) == "" && !item.SupportsChat && !item.SupportsImage {
+			supportsChat = true
+		}
+		if supportsChat {
+			chatValue = 1
+		}
+		if item.SupportsImage {
+			imageValue = 1
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO ai_provider_model_capability (provider_id,model_id,supports_chat,supports_image,updated_at)
+			VALUES (?,?,?,?,?)
+			ON CONFLICT(provider_id,model_id) DO UPDATE SET
+				supports_chat=excluded.supports_chat,
+				supports_image=excluded.supports_image,
+				updated_at=excluded.updated_at
+		`, providerID, modelID, chatValue, imageValue, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO ai_provider_model_capability_source (provider_id,model_id,capability_source,updated_at)
+			VALUES (?,?,?,?)
+			ON CONFLICT(provider_id,model_id) DO UPDATE SET
+				capability_source=excluded.capability_source,
+				updated_at=excluded.updated_at
+		`, providerID, modelID, source, now); err != nil {
 			return err
 		}
 	}
@@ -168,10 +223,12 @@ func (r *ProviderRepository) ReplaceModels(ctx context.Context, providerID int64
 func (r *ProviderRepository) Models(ctx context.Context, providerID int64, enabledOnly bool) ([]model.ProviderModel, error) {
 	query := `
 		SELECT pm.id,pm.provider_id,pm.model_id,pm.context_length,pm.max_output_tokens,pm.enabled,pm.discovered_at,
-			COALESCE(cap.supports_chat,1),COALESCE(cap.supports_image,0)
+			COALESCE(cap.supports_chat,1),COALESCE(cap.supports_image,0),COALESCE(src.capability_source,'fallback')
 		FROM ai_provider_model pm
 		LEFT JOIN ai_provider_model_capability cap
 			ON cap.provider_id=pm.provider_id AND cap.model_id=pm.model_id
+		LEFT JOIN ai_provider_model_capability_source src
+			ON src.provider_id=pm.provider_id AND src.model_id=pm.model_id
 		WHERE pm.provider_id=?
 	`
 	if enabledOnly {
@@ -189,7 +246,7 @@ func (r *ProviderRepository) Models(ctx context.Context, providerID int64, enabl
 		var contextLength, maxOutput sql.NullInt64
 		var enabled, supportsChat, supportsImage int
 		var discovered sql.NullTime
-		if err := rows.Scan(&item.ID, &item.ProviderID, &item.ModelID, &contextLength, &maxOutput, &enabled, &discovered, &supportsChat, &supportsImage); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProviderID, &item.ModelID, &contextLength, &maxOutput, &enabled, &discovered, &supportsChat, &supportsImage, &item.CapabilitySource); err != nil {
 			return nil, err
 		}
 		if contextLength.Valid {
@@ -258,6 +315,15 @@ func (r *ProviderRepository) UpdateModelWithCapabilities(ctx context.Context, pr
 			supports_image=excluded.supports_image,
 			updated_at=excluded.updated_at
 	`, providerID, modelID, chatValue, imageValue, now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO ai_provider_model_capability_source (provider_id,model_id,capability_source,updated_at)
+		VALUES (?,?,'manual',?)
+		ON CONFLICT(provider_id,model_id) DO UPDATE SET
+			capability_source='manual',
+			updated_at=excluded.updated_at
+	`, providerID, modelID, now); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -130,3 +130,49 @@ func TestProviderModelCapabilitiesSeparateChatFromImageModels(t *testing.T) {
 	}
 }
 
+
+func TestReplaceModelsRefreshesAutomaticCapabilitiesButPreservesManualOverrides(t *testing.T) {
+	ctx := context.Background()
+	db, err := database.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := database.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewProviderRepository(db)
+	providerID, err := repo.Save(ctx, model.Provider{Name: "auto-provider", BaseURL: "https://api.example.com/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ReplaceModels(ctx, providerID, []model.ProviderModel{
+		{ModelID: "auto-model", Enabled: true, SupportsChat: true, CapabilitySource: "metadata"},
+		{ModelID: "manual-model", Enabled: true, SupportsChat: true, CapabilitySource: "fallback"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateModelWithCapabilities(ctx, providerID, "manual-model", nil, nil, true, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ReplaceModels(ctx, providerID, []model.ProviderModel{
+		{ModelID: "auto-model", Enabled: true, SupportsChat: false, SupportsImage: true, CapabilitySource: "provider_catalog"},
+		{ModelID: "manual-model", Enabled: true, SupportsChat: true, SupportsImage: false, CapabilitySource: "metadata"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	models, err := repo.Models(ctx, providerID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]model.ProviderModel)
+	for _, item := range models {
+		got[item.ModelID] = item
+	}
+	if got["auto-model"].SupportsChat || !got["auto-model"].SupportsImage || got["auto-model"].CapabilitySource != "provider_catalog" {
+		t.Fatalf("automatic model capability was not refreshed: %#v", got["auto-model"])
+	}
+	if got["manual-model"].SupportsChat || !got["manual-model"].SupportsImage || got["manual-model"].CapabilitySource != "manual" {
+		t.Fatalf("manual model override was not preserved: %#v", got["manual-model"])
+	}
+}

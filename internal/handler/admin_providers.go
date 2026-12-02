@@ -3,8 +3,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -44,6 +42,7 @@ func providerResponse(item model.Provider, models []model.ProviderModel) map[str
 			"enabled": entry.Enabled,
 			"supports_chat": entry.SupportsChat,
 			"supports_image": entry.SupportsImage,
+			"capability_source": entry.CapabilitySource,
 		})
 	}
 	return map[string]any{
@@ -199,22 +198,7 @@ func (h *Handler) DiscoverProviderModels(w http.ResponseWriter, r *http.Request)
 	client := openai.NewClient(cfg)
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	response, err := client.Models(ctx)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "连接上游模型列表失败")
-		return
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, (4<<20)+1))
-	if err != nil || len(body) > 4<<20 {
-		writeError(w, http.StatusBadGateway, "上游模型列表读取失败或超过 4 MB")
-		return
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		writeError(w, http.StatusBadGateway, "上游 /models 返回 HTTP "+strconv.Itoa(response.StatusCode))
-		return
-	}
-	models, err := parseProviderModels(body, id)
+	models, err := discoverProviderModels(ctx, client, item.BaseURL, id)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -235,34 +219,6 @@ func (h *Handler) DiscoverProviderModels(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{
 		"models": providerModelResponses(savedModels), "total": len(savedModels),
 	}})
-}
-
-func parseProviderModels(body []byte, providerID int64) ([]model.ProviderModel, error) {
-	var payload struct {
-		Data []map[string]json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, errors.New("上游模型列表不是有效的 OpenAI 兼容 JSON")
-	}
-	items := make([]model.ProviderModel, 0, len(payload.Data))
-	seen := make(map[string]bool)
-	for _, raw := range payload.Data {
-		var id string
-		if err := json.Unmarshal(raw["id"], &id); err != nil {
-			continue
-		}
-		id = strings.TrimSpace(id)
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		items = append(items, model.ProviderModel{
-			ProviderID: providerID, ModelID: id, Enabled: true, SupportsChat: true,
-			ContextLength: firstInt64(raw, "context_length", "context_window", "max_model_len", "max_input_tokens", "context_length_tokens"),
-			MaxOutputTokens: firstInt64(raw, "max_output_tokens", "max_completion_tokens", "max_tokens"),
-		})
-	}
-	return items, nil
 }
 
 func firstInt64(raw map[string]json.RawMessage, keys ...string) *int64 {
@@ -295,6 +251,7 @@ func providerModelResponses(items []model.ProviderModel) []map[string]any {
 			"enabled": item.Enabled,
 			"supports_chat": item.SupportsChat,
 			"supports_image": item.SupportsImage,
+			"capability_source": item.CapabilitySource,
 		})
 	}
 	return result
@@ -324,10 +281,6 @@ func (h *Handler) UpdateProviderModel(w http.ResponseWriter, r *http.Request) {
 	}
 	if value, exists := payload["supports_image"]; exists {
 		supportsImage = value == true
-	}
-	if !supportsChat && !supportsImage {
-		writeError(w, http.StatusBadRequest, "模型至少需要选择一种接口类型")
-		return
 	}
 	if err := h.providerRepository().UpdateModelWithCapabilities(r.Context(), providerID, modelID, contextLength, maxOutput, enabled, supportsChat, supportsImage); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

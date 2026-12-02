@@ -94,7 +94,7 @@ async function generate() {
     }))
     const first = Array.isArray(result.data) ? result.data[0] : null
     if (!first) throw new Error('图片服务已响应，但没有返回图片数据。')
-    const mime = outputFormat.value === 'jpeg' ? 'image/jpeg' : 'image/' + outputFormat.value
+    const mime = first.media_type || (outputFormat.value === 'jpeg' ? 'image/jpeg' : 'image/' + outputFormat.value)
     const src = first.b64_json ? 'data:' + mime + ';base64,' + first.b64_json : (first.url || '')
     if (!src) throw new Error('图片服务没有返回可展示的图片地址或 Base64 数据。')
     image.value = {

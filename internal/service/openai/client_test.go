@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
 	"pingtai/internal/config"
@@ -150,5 +152,90 @@ func TestClientGenerateImageUsesImagesGenerationsEndpoint(t *testing.T) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("unexpected image response status: %d", response.StatusCode)
+	}
+}
+
+func TestClientModelsWithQueryAndImageModelsUseExpectedRoutes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			t.Errorf("expected GET, got %s", request.Method)
+		}
+		if request.URL.Path == "/v1/models" {
+			if request.URL.Query().Get("output_modalities") != "all" {
+				t.Errorf("missing model query: %s", request.URL.RawQuery)
+			}
+		} else if request.URL.Path == "/v1/images/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":[{"id":"image-model"}]}`)
+			return
+		} else {
+			t.Errorf("unexpected model route: %s", request.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"id":"chat-model"}]}`)
+	}))
+	defer server.Close()
+	cfg := config.Defaults()
+	cfg.OpenAIBaseURL = server.URL + "/v1"
+	client := NewClient(cfg)
+	models, err := client.ModelsWithQuery(context.Background(), url.Values{"output_modalities": []string{"all"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models.Body.Close()
+	images, err := client.ImageModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer images.Body.Close()
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestClientGenerateImageUsesOpenRouterImagesEndpoint(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.OpenAIBaseURL = "https://openrouter.ai/api/v1"
+	cfg.OpenAIAPIKey = "openrouter-secret"
+	var requestPath string
+	var requestBody map[string]json.RawMessage
+	client := &Client{
+		cfg: cfg,
+		client: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			requestPath = request.URL.Path
+			if request.Header.Get("Authorization") != "Bearer openrouter-secret" {
+				t.Error("OpenRouter API key was not forwarded")
+			}
+			body, err := io.ReadAll(request.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(body, &requestBody); err != nil {
+				t.Fatal(err)
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header: http.Header{"Content-Type": []string{"application/json"}},
+				Body: io.NopCloser(strings.NewReader(`{"data":[{"b64_json":"aGVsbG8="}]}`)),
+				Request: request,
+			}, nil
+		})},
+	}
+	response, err := client.GenerateImage(context.Background(), []byte(`{"model":"seedream-4.5","prompt":"A red panda","size":"auto","quality":"high"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if requestPath != "/api/v1/images" {
+		t.Fatalf("OpenRouter image request used the wrong endpoint: %s", requestPath)
+	}
+	if _, exists := requestBody["size"]; exists {
+		t.Fatalf("unsupported auto size should be omitted for OpenRouter: %s", requestBody["size"])
+	}
+	if string(requestBody["model"]) != `"seedream-4.5"` || string(requestBody["quality"]) != `"high"` {
+		t.Fatalf("image request fields changed unexpectedly: %#v", requestBody)
 	}
 }

@@ -27,4 +27,5 @@ type ProviderModel struct {
 	DiscoveredAt    *time.Time
 	SupportsChat    bool
 	SupportsImage   bool
+	CapabilitySource string
 }
