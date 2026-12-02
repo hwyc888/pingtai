@@ -183,7 +183,15 @@ func (r *ProviderRepository) ReplaceModels(ctx context.Context, providerID int64
 			source = "fallback"
 		}
 		chatValue, imageValue := 0, 0
-		if item.SupportsChat {
+		supportsChat := item.SupportsChat
+		// Preserve the historical ReplaceModels behavior for callers that do
+		// not yet provide capability metadata: an unclassified model defaults
+		// to chat. Explicit metadata/heuristic "unknown" classifications remain
+		// false/false because they always carry a non-empty source.
+		if strings.TrimSpace(item.CapabilitySource) == "" && !item.SupportsChat && !item.SupportsImage {
+			supportsChat = true
+		}
+		if supportsChat {
 			chatValue = 1
 		}
 		if item.SupportsImage {
